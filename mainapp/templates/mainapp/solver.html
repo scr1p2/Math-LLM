@@ -6,10 +6,11 @@
 
 {% block page_styles %}
     <link rel="stylesheet" type="text/css" href="{% static 'mainapp/pages.css' %}">
+    <link rel="stylesheet" type="text/css" href="{% static 'mainapp/solver.css' %}">
 {% endblock %}
 
 {% block page_content %}
-    <div class="mainsection">
+    <div class="mainsection solver-page">
         <div class="page-header feature-page-header">
             <div class="title">
                 <h1>Solver</h1>
@@ -18,48 +19,189 @@
             {% include "mainapp/partials/theme_switcher.html" %}
         </div>
 
-        <div class="inputbox feature-card">
+        <div class="inputbox feature-card solver-card">
             <div id="feature-form-panel" class="feature-form-panel">
                 <div class="description">
-                    <p>Upload an image of a math problem to get a worked solution.</p>
+                    <p>Type a math problem or upload an image, then choose its branch and optionally select techniques to guide the solver.</p>
                 </div>
-                <form id="solver-form" method="post" action="{% url 'solver' %}" enctype="multipart/form-data">
+
+                <form
+                    id="solver-form"
+                    method="post"
+                    action="{% url 'solver' %}"
+                    enctype="multipart/form-data"
+                    data-max-techniques="{{ max_techniques }}"
+                    data-max-problem-chars="{{ max_problem_chars }}"
+                >
                     {% csrf_token %}
-                    <div class="box feature-field">
-                        <label for="fileInput">Problem image:</label>
-                        <input type="file" id="fileInput" name="fileInput" accept="image/*" required>
+
+                    <fieldset class="box feature-field solver-mode-field">
+                        <legend>How do you want to submit the problem?</legend>
+                        <div class="solver-mode-options">
+                            <label class="solver-mode-option">
+                                <input type="radio" name="mode" value="text" id="solver-mode-text" checked>
+                                <span>
+                                    <strong>Type a problem</strong>
+                                    <small>Plain text only. Links and HTML are rejected.</small>
+                                </span>
+                            </label>
+                            <label class="solver-mode-option">
+                                <input type="radio" name="mode" value="image" id="solver-mode-image">
+                                <span>
+                                    <strong>Upload an image</strong>
+                                    <small>A photo or scan of one problem.</small>
+                                </span>
+                            </label>
+                        </div>
+                    </fieldset>
+
+                    <div id="solver-text-panel" class="box feature-field solver-input-panel">
+                        <label for="solver-problem">Math problem</label>
+                        <textarea
+                            id="solver-problem"
+                            name="problem"
+                            rows="5"
+                            maxlength="{{ max_problem_chars }}"
+                            placeholder="e.g. Solve for x: 2x + 5 = 17"
+                            aria-describedby="solver-problem-help solver-problem-count"
+                        ></textarea>
+                        <p id="solver-problem-help" class="solver-help">
+                            Math problems only. The problem is checked by the model before solving.
+                        </p>
+                        <p id="solver-problem-count" class="solver-counter" aria-live="polite">0 / {{ max_problem_chars }} characters</p>
                     </div>
-                    <div class="box feature-field">
-                        <p>
-                            The image model transcribes the problem, then a separate math model
-                            creates a step-by-step solution and a downloadable PDF.
+
+                    <div id="solver-image-panel" class="box feature-field solver-input-panel hidden">
+                        <label for="fileInput">Problem image</label>
+                        <input type="file" id="fileInput" name="fileInput" accept="image/*">
+                        <div id="solver-image-preview" class="solver-image-preview hidden">
+                            <img id="solver-image-thumb" alt="Selected problem preview">
+                            <div>
+                                <p id="solver-image-name" class="solver-image-name"></p>
+                                <p id="solver-image-size" class="solver-help"></p>
+                            </div>
+                        </div>
+                        <p id="solver-image-help" class="solver-help">
+                            The image model transcribes the problem, then the math model solves it.
                         </p>
                     </div>
+
+                    <div class="solver-selection">
+                        <div class="box feature-field solver-branch-field">
+                            <label for="solver-branch">Branch of mathematics</label>
+                            <div class="select-control solver-select">
+                                <select id="solver-branch" name="branch" required>
+                                    <option value="">Choose a branch</option>
+                                    {% for branch in branches %}
+                                        <option value="{{ branch }}">{{ branch }}</option>
+                                    {% endfor %}
+                                </select>
+                            </div>
+                        </div>
+
+                        <section class="box feature-field solver-techniques" aria-labelledby="solver-techniques-heading">
+                            <div class="solver-techniques-header">
+                                <h2 id="solver-techniques-heading">Solving techniques (optional)</h2>
+                                <p id="solver-technique-count" class="solver-counter" aria-live="polite">0 / {{ max_techniques }} selected</p>
+                            </div>
+                            <p id="solver-technique-help" class="solver-help">Choose a branch first.</p>
+                            <div
+                                id="solver-techniques"
+                                class="solver-technique-grid"
+                                role="group"
+                                aria-labelledby="solver-techniques-heading"
+                            ></div>
+                        </section>
+                    </div>
+
+                    <div class="box feature-field solver-notes-field">
+                        <label for="solver-additional-technique">Additional solving guidance (optional)</label>
+                        <input
+                            id="solver-additional-technique"
+                            name="additional_technique"
+                            type="text"
+                            maxlength="200"
+                            placeholder="Any extra guidance for the solver"
+                        >
+                    </div>
+
                     <div class="submit feature-submit">
-                        <button type="submit" class="submitbutton feature-submit-button">Submit</button>
+                        <button
+                            type="submit"
+                            id="solver-submit"
+                            class="submitbutton feature-submit-button button-tooltip"
+                            data-tooltip="Solves your problem using the chosen branch and optional techniques, then builds a downloadable PDF."
+                            title="Solves your problem using the chosen branch and optional techniques, then builds a downloadable PDF."
+                            aria-describedby="solver-submit-tooltip"
+                        >Solve problem</button>
+                        <span id="solver-submit-tooltip" class="visually-hidden">Solves your problem using the chosen branch and optional techniques, then builds a downloadable PDF.</span>
                     </div>
                 </form>
             </div>
 
-            <div id="feature-error-banner" class="error-banner feature-error-banner hidden" role="alert" aria-live="assertive"></div>
+            <div id="feature-error-banner" class="error-banner feature-error-banner hidden" role="alert" aria-live="assertive" tabindex="-1"></div>
 
             <div id="feature-loading-screen" class="loading-screen feature-loading-screen hidden" aria-live="polite">
                 <div class="spinner feature-spinner"></div>
-                <h2 id="loading-title">Reading the image...</h2>
-                <p id="loading-message">We are extracting the math problem from your image.</p>
+                <h2 id="loading-title">Preparing the solver...</h2>
+                <p id="loading-message">We are getting your problem ready.</p>
+                <button id="solver-cancel" type="button" class="solver-cancel-button">Cancel</button>
             </div>
 
-            <div id="feature-status-panel" class="status-panel feature-status-panel hidden" aria-live="polite">
+            <div
+                id="feature-status-panel"
+                class="status-panel feature-status-panel hidden"
+                data-guidance-url="{% url 'solver_guidance' %}"
+                aria-live="polite"
+            >
                 <div class="status-header feature-status-header">
                     <h3>Solver progress</h3>
                     <span id="status-pill" class="status-pill feature-status-pill">Working</span>
                 </div>
-                <ol class="solver-steps" aria-label="Solver steps">
+                <ol class="solver-steps solver-steps-four" aria-label="Solver steps">
                     <li data-solver-step="reading">Read image</li>
+                    <li data-solver-step="validate">Check problem</li>
                     <li data-solver-step="solving">Solve problem</li>
                     <li data-solver-step="pdf">Create PDF</li>
                 </ol>
                 <div id="status-log" class="status-log feature-status-log"></div>
+
+                <form
+                    id="solver-guidance-form"
+                    class="guidance-form hidden"
+                    data-guidance-url="{% url 'solver_guidance' %}"
+                >
+                    <label for="solver-guidance-input">Guide the solver while it works</label>
+                    <div class="guidance-row">
+                        <textarea
+                            id="solver-guidance-input"
+                            name="comment"
+                            rows="2"
+                            maxlength="500"
+                            placeholder="e.g. Try substitution instead of factoring, or skip that long detour."
+                        ></textarea>
+                        <button
+                            id="solver-guidance-submit"
+                            type="submit"
+                            class="generator-secondary guidance-submit"
+                        >Send guidance</button>
+                    </div>
+                    <p id="solver-guidance-status" class="guidance-status" aria-live="polite">
+                        Guidance is applied at the next step using the reasoning and draft so far.
+                    </p>
+                </form>
+
+                <section id="technique-tracker-panel" class="technique-tracker hidden" aria-live="polite">
+                    <div class="technique-tracker-header">
+                        <h3>Techniques tried</h3>
+                        <span id="technique-tracker-source" class="technique-tracker-source"></span>
+                    </div>
+                    <ul id="technique-list" class="technique-list"></ul>
+                </section>
+                <section id="reasoning-output-panel" class="model-output-panel reasoning-panel hidden" aria-live="polite">
+                    <h3>Model reasoning</h3>
+                    <pre id="reasoning-output" class="model-output reasoning-output"></pre>
+                </section>
                 <section id="image-output-panel" class="model-output-panel hidden" aria-live="polite">
                     <h3>Image transcription</h3>
                     <pre id="image-output" class="model-output"></pre>
@@ -71,15 +213,34 @@
             </div>
 
             <div id="feature-result-panel" class="result-panel feature-result-panel hidden" aria-live="polite">
-                <h3 id="result-title">LLM response</h3>
+                <div class="result-header">
+                    <h3 id="result-title">LLM response</h3>
+                    <div id="solver-result-actions" class="result-actions hidden">
+                        <button id="solver-result-copy" type="button" class="generator-secondary">Copy LaTeX</button>
+                        <button id="solver-result-download" type="button" class="generator-secondary">Download .tex</button>
+                        <button id="solver-result-download-pdf" type="button" class="generator-secondary">Download PDF</button>
+                    </div>
+                </div>
                 <pre id="result-text"></pre>
                 <iframe id="feature-pdf-viewer" class="pdf-viewer feature-pdf-viewer hidden" title="Solved PDF output"></iframe>
             </div>
         </div>
     </div>
 
+    {{ branches|json_script:"solver-branches" }}
+
     <div class="lower-left">
         <button class="belowbuttons" data-cancel-pending-requests onclick="location.href='/'">Back to Homepage</button>
+    </div>
+
+    <div class="lower-right">
+        <button
+            id="solver-view-pdf"
+            type="button"
+            class="belowbuttons hidden"
+            aria-controls="feature-pdf-viewer"
+            aria-expanded="false"
+        >View PDF</button>
     </div>
 {% endblock %}
 

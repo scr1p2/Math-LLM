@@ -1,55 +1,229 @@
-"""Image transcription, math solving, and LaTeX-to-PDF helpers for the solver."""
+﻿"""Image transcription, math solving, and LaTeX-to-PDF helpers for the solver."""
 
 import asyncio
 import base64
 import io
+import json
 import logging
 import re
-import subprocess
-import tempfile
 import time
-from datetime import datetime
-from functools import lru_cache
-from pathlib import Path
 from threading import Event
-from typing import Any, Iterator, NoReturn
+from typing import Any, Iterator
 
 import httpx
+from django.conf import settings
 from PIL import Image, ImageOps
-from ollama import Client
+
+from utility_scripts.curriculum import ALL_TECHNIQUES, MATH_BRANCHES
+from utility_scripts.events import FeatureEvent
+from utility_scripts.latex_contract import LATEX_CONTRACT_PROMPT
+from utility_scripts.llm.generation import GenerationRun
+from utility_scripts.llm.roles import role_config, role_model
+from utility_scripts.llm.technique_trace import (
+    TechniqueMarkerParser,
+    derive_techniques_used,
+)
+from utility_scripts.llm.types import GenerationError
+from utility_scripts.ollama import (
+    chat_once,
+    create_client,
+    explain_ollama_error,
+    stream_ollama_text,
+)
+from utility_scripts.pdf import (
+    PDFLATEX_TIMEOUT_SECONDS,
+    _compile_pdf,
+    _escape_latex_text_specials,
+    generate_pdf_bytes,
+)
+from utility_scripts.prompts.repository import append_completion_marker, load_prompt
+from utility_scripts.problem_text import strip_code_fences
 
 logger = logging.getLogger(__name__)
 
-# Model used to transcribe an uploaded image.
-VISION_MODEL = "qwen2.5vl"
-# Model used to produce the written, step-by-step math solution.
-TEXT_MODEL = "deepseek-r1:latest"
-# Bound external LaTeX compilation so a request cannot wait indefinitely.
-PDFLATEX_TIMEOUT_SECONDS = 120
+# Kept as module compatibility shims for callers and tests. Runtime code uses
+# role_config() so models can be changed without importing new constants.
+VISION_MODEL = settings.OLLAMA_VISION_MODEL
+TEXT_MODEL = settings.OLLAMA_TEXT_MODEL
 MAX_IMAGE_BYTES = 2_000_000
 MAX_IMAGE_DIMENSION = 2048
 MIN_IMAGE_QUALITY = 40
 
 
-def _raise_ollama_connection_error(exc: httpx.ConnectError) -> NoReturn:
-    raise RuntimeError(
-        "Could not connect to Ollama. Make sure the Ollama app is running "
-        "(or run `ollama serve`) and that OLLAMA_HOST points to its API "
-        "(default: http://localhost:11434)."
-    ) from exc
-
-
-@lru_cache(maxsize=1)
 def read_prompt() -> str:
-    """Read the solver's reusable instructions once per process.
+    """Read the solver's reusable instructions with file-change invalidation."""
+    return load_prompt("solver")
 
-    The prompt is stored outside Python source so solution-writing guidance can
-    be updated independently. The one-entry cache avoids disk reads for each
-    model request.
+
+def read_validation_prompt() -> str:
+    """Read the strict math-problem classifier instructions."""
+    return load_prompt("validate_problem")
+
+
+_PLACEHOLDER_REASONS = {
+    "<one short sentence>",
+    "<brief user-facing reason>",
+    "one short sentence",
+    "brief user-facing reason",
+    "short reason",
+    "concise reason",
+    "reason",
+    "the text asks to solve an equation.",
+}
+
+
+def _normalize_rejection_reason(reason: str) -> str:
+    """Discard placeholder or empty model reasons so the UI stays useful."""
+    normalized = " ".join(reason.split()).strip()
+    if not normalized:
+        return ""
+    if normalized.lower() in _PLACEHOLDER_REASONS:
+        return ""
+    if re.fullmatch(r"<[^<>]*>", normalized):
+        return ""
+    return normalized
+
+
+def parse_validation_verdict(raw_response: str) -> tuple[bool, str] | None:
+    """Parse the classifier's JSON verdict, tolerating fenced output.
+
+    Returns ``None`` when the response is missing, malformed, or does not
+    contain a boolean ``is_math_problem`` field. Callers treat ``None`` as a
+    validation failure rather than silently accepting the problem.
     """
-    prompt_path = Path(__file__).resolve().parent.parent / "prompts" / "solver.txt"
-    with prompt_path.open("r", encoding="utf-8") as f:
-        return f.read()
+    if not raw_response or not raw_response.strip():
+        return None
+
+    cleaned = re.sub(
+        r"```(?:json)?\s*|\s*```",
+        "",
+        raw_response,
+        flags=re.IGNORECASE,
+    ).strip()
+    start = cleaned.find("{")
+    end = cleaned.rfind("}")
+    if start == -1 or end <= start:
+        return None
+
+    try:
+        payload = json.loads(cleaned[start:end + 1])
+    except (TypeError, ValueError):
+        return None
+    if not isinstance(payload, dict):
+        return None
+
+    verdict = payload.get("is_math_problem")
+    if not isinstance(verdict, bool):
+        return None
+
+    raw_reason = payload.get("reason")
+    reason = (
+        _normalize_rejection_reason(raw_reason)
+        if isinstance(raw_reason, str)
+        else ""
+    )
+    if not verdict and not reason:
+        reason = (
+            "This does not appear to be a math problem. "
+            "Please enter a math problem and try again."
+        )
+    return verdict, reason
+
+
+class ValidationTimeoutError(RuntimeError):
+    """Raised when the validator model exceeds its configured read timeout."""
+
+
+def validate_math_problem(problem_text: str) -> tuple[bool, str]:
+    """Ask the configured validator model whether the text is a math problem.
+
+    Raises ``RuntimeError`` when the model is unreachable or returns an
+    unusable verdict so the caller can surface a retryable error. A well-formed
+    negative verdict is returned as ``(False, reason)``.
+    """
+    validator = role_config("validator")
+    model = validator.model
+    options = validator.options
+    validator_timeout = getattr(settings, "OLLAMA_VALIDATOR_TIMEOUT_SECONDS", 0)
+    timeout_label = (
+        f"{validator_timeout:g}s"
+        if isinstance(validator_timeout, (int, float)) and validator_timeout > 0
+        else "unlimited"
+    )
+    started_at = time.monotonic()
+    logger.info(
+        "solver.validation.begin model=%s timeout=%s",
+        model,
+        timeout_label,
+    )
+    message = (
+        f"{read_validation_prompt()}\n\n"
+        "<<<PROBLEM\n"
+        f"{problem_text}\n"
+        "PROBLEM>>>"
+    )
+
+    try:
+        with create_client(read_timeout=validator_timeout) as validator_client:
+            raw_response = chat_once(
+                model=model,
+                messages=[{"role": "user", "content": message}],
+                options=options,
+                think=False,
+                format="json",
+                client=validator_client,
+            )
+    except httpx.TimeoutException as exc:
+        elapsed = time.monotonic() - started_at
+        logger.warning(
+            "solver.validation.timeout model=%s timeout=%s elapsed_seconds=%.2f",
+            model,
+            timeout_label,
+            elapsed,
+        )
+        if isinstance(validator_timeout, (int, float)) and validator_timeout > 0:
+            detail = (
+                f"The validator model '{model}' did not respond within "
+                f"{validator_timeout:g} seconds. It may still be loading the "
+                "model or processing the problem. Set OLLAMA_VALIDATOR_MODEL "
+                "to a faster non-reasoning model, raise "
+                "OLLAMA_VALIDATOR_TIMEOUT_SECONDS, or set it to 0 for no timeout."
+            )
+        else:
+            detail = (
+                f"The validator model '{model}' did not respond. It may still "
+                "be loading the model or processing the problem. Please try again."
+            )
+        raise ValidationTimeoutError(detail) from exc
+    except Exception as exc:
+        logger.exception(
+            "solver.validation.failed model=%s elapsed_seconds=%.2f",
+            model,
+            time.monotonic() - started_at,
+        )
+        raise RuntimeError(explain_ollama_error(exc, model)) from exc
+
+    verdict = parse_validation_verdict(raw_response)
+    if verdict is None:
+        logger.warning(
+            "solver.validation.unparseable model=%s response_length=%s "
+            "elapsed_seconds=%.2f",
+            model,
+            len(raw_response or ""),
+            time.monotonic() - started_at,
+        )
+        raise RuntimeError(
+            "We could not verify that this is a math problem. Please try again."
+        )
+
+    logger.info(
+        "solver.validation.complete model=%s is_math_problem=%s "
+        "elapsed_seconds=%.2f",
+        model,
+        verdict[0],
+        time.monotonic() - started_at,
+    )
+    return verdict
 
 
 def ensure_image_bytes(image: Any) -> bytes:
@@ -135,348 +309,6 @@ def _resize_image_bytes(image_bytes: bytes, max_bytes: int = MAX_IMAGE_BYTES) ->
     )
 
 
-def _compile_pdf(tex_path: Path) -> bytes:
-    """Run pdflatex beside its input file and return the generated PDF bytes.
-
-    Using the temporary directory as the working directory keeps auxiliary
-    files next to the source and passing only the filename handles paths with
-    spaces consistently. Compiler errors and timeouts are surfaced to callers.
-    """
-    started_at = time.monotonic()
-    logger.info("solver.pdf.compile.begin source=%s", tex_path.name)
-    try:
-        completed = subprocess.run(
-            [
-                "pdflatex",
-                # Keep compiler output non-interactive and stop at the first error.
-                "-interaction=nonstopmode",
-                "-halt-on-error",
-                tex_path.name,
-            ],
-            cwd=tex_path.parent,
-            capture_output=True,
-            text=True,
-            check=False,
-            timeout=PDFLATEX_TIMEOUT_SECONDS,
-        )
-    except FileNotFoundError as exc:
-        logger.exception("solver.pdf.compile.failed reason=pdflatex_not_found")
-        raise RuntimeError("pdflatex is not installed or not available on PATH.") from exc
-    except subprocess.TimeoutExpired as exc:
-        logger.error(
-            "solver.pdf.compile.failed reason=timeout timeout_seconds=%s",
-            PDFLATEX_TIMEOUT_SECONDS,
-        )
-        raise RuntimeError(
-            f"PDF generation timed out after {PDFLATEX_TIMEOUT_SECONDS} seconds."
-        ) from exc
-
-    if completed.returncode != 0:
-        # Include both output streams because TeX diagnostics can appear in either.
-        error_output = "\n".join(
-            stream.strip()
-            for stream in (completed.stdout, completed.stderr)
-            if stream.strip()
-        ) or "Unknown LaTeX error"
-        diagnostic = next(
-            (line.strip() for line in error_output.splitlines() if line.lstrip().startswith("!")),
-            "Unknown LaTeX error",
-        )
-        line_match = re.search(r"(?m)^l\.(\d+)", error_output)
-        location = f" at generated LaTeX line {line_match.group(1)}" if line_match else ""
-        logger.error(
-            "solver.pdf.compile.failed return_code=%s diagnostic=%s",
-            completed.returncode,
-            diagnostic,
-        )
-        raise RuntimeError(
-            f"PDF generation failed{location}: {diagnostic} "
-            "Check math delimiters and special characters in the generated solution."
-        )
-
-    pdf_path = tex_path.with_suffix(".pdf")
-    if not pdf_path.exists():
-        logger.error("solver.pdf.compile.failed reason=output_missing")
-        raise FileNotFoundError(
-            "The PDF file was not created in the temporary output directory."
-        )
-    pdf_bytes = pdf_path.read_bytes()
-    logger.info(
-        "solver.pdf.compile.complete output_size_bytes=%s elapsed_seconds=%.2f",
-        len(pdf_bytes),
-        time.monotonic() - started_at,
-    )
-    return pdf_bytes
-
-
-def _solution_document_body(solution_latex: str) -> str:
-    """Strip model-added wrappers so the content fits our generated document.
-
-    The solver prompt asks for body-only LaTeX, but this normalization also
-    accepts common deviations such as Markdown fences, a document environment,
-    a document class, or package imports.
-    """
-    solution_latex = re.sub(
-        r"```(?:latex|tex)?\s*|\s*```",
-        "",
-        solution_latex,
-        flags=re.IGNORECASE,
-    )
-    document_start = re.search(
-        r"\\begin\s*\{\s*document\s*\}",
-        solution_latex,
-    )
-    if document_start:
-        # When wrappers are present, keep only the text between them.
-        solution_latex = solution_latex[document_start.end():]
-        document_end = re.search(
-            r"\\end\s*\{\s*document\s*\}",
-            solution_latex,
-        )
-        if document_end:
-            solution_latex = solution_latex[:document_end.start()]
-
-    solution_latex = re.sub(
-        r"\\(?:documentclass|usepackage)\*?(?:\s*\[[^\]]*\])?\s*\{[^{}]*\}",
-        "",
-        solution_latex,
-    )
-    solution_latex = re.sub(
-        r"\\(?:begin|end)\s*\{\s*document\s*\}",
-        "",
-        solution_latex,
-    )
-    return solution_latex.strip()
-
-
-_MATH_ENVIRONMENTS = {
-    "align",
-    "align*",
-    "displaymath",
-    "equation",
-    "equation*",
-    "gather",
-    "gather*",
-    "math",
-    "multline",
-    "multline*",
-}
-
-
-def _escape_latex_text_specials(solution_latex: str) -> str:
-    """Escape raw TeX-special text characters outside common math regions."""
-    escaped = []
-    in_math = False
-    index = 0
-
-    while index < len(solution_latex):
-        character = solution_latex[index]
-
-        if character == "\\":
-            environment = re.match(
-                r"\\(begin|end)\{([^{}]+)\}",
-                solution_latex[index:],
-            )
-            if environment:
-                command, name = environment.groups()
-                escaped.append(environment.group(0))
-                if name in _MATH_ENVIRONMENTS:
-                    in_math = command == "begin"
-                index += len(environment.group(0))
-                continue
-
-            if solution_latex.startswith(r"\(", index):
-                in_math = True
-                escaped.append(r"\(")
-                index += 2
-                continue
-            if solution_latex.startswith(r"\)", index):
-                in_math = False
-                escaped.append(r"\)")
-                index += 2
-                continue
-            if solution_latex.startswith(r"\[", index):
-                in_math = True
-                escaped.append(r"\[")
-                index += 2
-                continue
-            if solution_latex.startswith(r"\]", index):
-                in_math = False
-                escaped.append(r"\]")
-                index += 2
-                continue
-
-            escaped.append(character)
-            if index + 1 < len(solution_latex):
-                escaped.append(solution_latex[index + 1])
-                index += 2
-            else:
-                index += 1
-            continue
-
-        if character == "$":
-            delimiter = "$$" if solution_latex.startswith("$$", index) else "$"
-            in_math = not in_math
-            escaped.append(delimiter)
-            index += len(delimiter)
-            continue
-
-        if not in_math and character in {"_", "%", "&", "#"}:
-            escaped.append("\\" + character)
-        else:
-            escaped.append(character)
-        index += 1
-
-    return "".join(escaped)
-
-
-def _extract_latex_title(solution_latex: str) -> tuple[str | None, str]:
-    """Return the first title and the remaining solution content.
-
-    A character-by-character scan is used instead of a simple brace regex so
-    titles containing nested groups remain intact. Backslash-escaped characters
-    are skipped while locating the matching closing brace.
-    """
-    title_command = re.search(r"\\title\s*\{", solution_latex)
-    if title_command is None:
-        return None, solution_latex
-
-    title_start = title_command.end()
-    depth = 1
-    index = title_start
-    while index < len(solution_latex) and depth:
-        if solution_latex[index] == "\\":
-            index += 2
-            continue
-        if solution_latex[index] == "{":
-            depth += 1
-        elif solution_latex[index] == "}":
-            depth -= 1
-        index += 1
-
-    if depth:
-        raise ValueError("The generated LaTeX title has unbalanced braces.")
-
-    title = solution_latex[title_start:index - 1].strip()
-    remaining = solution_latex[:title_command.start()] + solution_latex[index:]
-    return title, remaining
-
-
-def generate_pdf_bytes(solution_latex: str) -> bytes:
-    """Wrap a generated LaTeX solution in a complete document and compile it.
-
-    The title is removed from the body and placed in the preamble; if absent or
-    empty, a generic title is supplied. The author is explicitly empty because
-    solutions do not have an author field. The temporary directory is removed
-    automatically after the PDF bytes have been read.
-
-    A small block is added to the top of the rendered PDF so the user can see
-    when the solution started, when it ended, and how long it took to produce.
-    """
-    if not solution_latex:
-        logger.warning("solver.pdf.prepare.rejected reason=empty_solution")
-        raise ValueError("No solution content was provided to generate a PDF.")
-
-    logger.info("solver.pdf.prepare.begin solution_length=%s", len(solution_latex))
-    started_at = datetime.now()
-    title, solution_without_title = _extract_latex_title(solution_latex)
-    title = title or "Step-by-Step Mathematical Solution"
-    solution_body = _solution_document_body(solution_without_title)
-    if not solution_body:
-        logger.warning("solver.pdf.prepare.rejected reason=empty_document_body")
-        raise ValueError("The solution contains no LaTeX document body to render.")
-    solution_body = _escape_latex_text_specials(solution_body)
-
-    finished_at = datetime.now()
-    elapsed_seconds = round((finished_at - started_at).total_seconds(), 2)
-    timestamp_start = started_at.strftime("%Y-%m-%d %H:%M:%S")
-    timestamp_end = finished_at.strftime("%Y-%m-%d %H:%M:%S")
-
-    # Include the timing metadata at the top of the document so users can see the
-    # exact start/end times and the total render time in the final PDF.
-    metadata_block = "\n".join(
-        (
-            r"\noindent\textbf{Start time: " + timestamp_start + r"}",
-            r"\noindent\textbf{End time: " + timestamp_end + r"}",
-            r"\noindent\textbf{Elapsed: " + str(elapsed_seconds) + r" seconds}",
-            r"\vspace{0.5em}",
-        )
-    )
-
-    # Build a controlled preamble so model-generated package/class declarations
-    # cannot conflict with the document structure maintained by this module.
-    document = "\n".join(
-        (
-            r"\documentclass{article}",
-            r"\pdfcompresslevel=9",
-            r"\pdfobjcompresslevel=3",
-            r"\usepackage[margin=1in]{geometry}",
-            r"\usepackage{amsmath,amssymb}",
-            r"\title{" + title + "}",
-            r"\author{}",
-            r"\begin{document}",
-            r"\maketitle",
-            metadata_block,
-            solution_body,
-            r"\end{document}",
-        )
-    )
-
-    with tempfile.TemporaryDirectory(prefix="mathllm_") as temp_dir:
-        tex_path = Path(temp_dir) / "solution.tex"
-        tex_path.write_text(document, encoding="utf-8")
-        pdf_bytes = _compile_pdf(tex_path)
-    logger.info("solver.pdf.prepare.complete output_size_bytes=%s", len(pdf_bytes))
-    return pdf_bytes
-
-
-def stream_ollama_text(
-    response_iter: Iterator[Any],
-    *,
-    prefix: str = "",
-    cancellation_event: Event | None = None,
-) -> Iterator[str]:
-    """Normalize Ollama streaming chunks into a plain-text stream for the UI.
-
-    The Ollama Python client exposes each streaming item as a response object, not
-    always a plain dict. Some chunks also carry partial content fragments, so this
-    function accepts both object-based and dictionary-based payloads before
-    emitting any text to the browser.
-    """
-    iterator = iter(response_iter)
-    completed = False
-    try:
-        while cancellation_event is None or not cancellation_event.is_set():
-            try:
-                chunk = next(iterator)
-            except StopIteration:
-                completed = True
-                return
-            if cancellation_event is not None and cancellation_event.is_set():
-                return
-
-            content = ""
-            if isinstance(chunk, dict):
-                message = chunk.get("message", {}) or {}
-                if isinstance(message, dict):
-                    content = message.get("content", "") or ""
-            else:
-                message = getattr(chunk, "message", None)
-                if isinstance(message, dict):
-                    content = message.get("content", "") or ""
-                else:
-                    content = getattr(message, "content", "") or ""
-
-            if content:
-                yield prefix + content
-    finally:
-        if cancellation_event is not None and cancellation_event.is_set() and not completed:
-            logger.info("solver.ollama.stream.cancelled response_close_requested=true")
-        close = getattr(iterator, "close", None)
-        if close is not None:
-            close()
-
-
 def _image_to_ollama_payload(image: Any) -> str:
     """Prepare the image payload for Ollama while keeping file size in check.
 
@@ -506,64 +338,68 @@ def process_image_events(
         logger.info("solver.image.pipeline.cancelled stage=preparation")
         return
     img_b64 = _image_to_ollama_payload(image)
-    client = Client()
 
     if cancellation_event is not None and cancellation_event.is_set():
         logger.info("solver.image.pipeline.cancelled stage=model_start")
         return
-    yield ("status", f"Transcribing with {VISION_MODEL}...")
+    vision = role_config("vision")
+    yield ("status", f"Transcribing with {vision.model}...")
     try:
         started_at = time.monotonic()
-        logger.info("solver.image.model.begin model=%s", VISION_MODEL)
-        response_iter = client.chat(
-            model=VISION_MODEL,
-            messages=[{
+        logger.info("solver.image.model.begin model=%s", vision.model)
+        chunk_count = 0
+        run = GenerationRun(
+            "vision",
+            [{
                 "role": "user",
-                "content": "Transcribe this math problem exactly, using LaTeX for all notation.",
+                "content": (
+                    "Transcribe this math problem exactly, using LaTeX for all "
+                    "notation. Return only the transcribed problem text. Do not "
+                    "wrap it in Markdown, code fences, or a code block."
+                ),
                 "images": [img_b64],
             }],
-            options={
-                "num_ctx": 8000,
-                "num_predict": 4000,
-            },
-            stream=True,
-        )
-        chunk_count = 0
-        for text in stream_ollama_text(
-            response_iter,
             cancellation_event=cancellation_event,
-        ):
-            chunk_count += 1
-            yield ("content", text)
+            max_attempts=1,
+        )
+        content_parts: list[str] = []
+        for event in run.events():
+            if event.type == "content":
+                chunk_count += 1
+                content_parts.append(event.text)
+                yield ("content", event.text)
+            elif event.type == "replace":
+                replacement = (getattr(event, "payload", None) or {}).get("text", "")
+                content_parts = [replacement]
+                yield ("replace", replacement)
+            elif event.type == "done":
+                raw_text = "".join(content_parts)
+                cleaned_text = strip_code_fences(raw_text)
+                if cleaned_text != raw_text:
+                    yield ("replace", cleaned_text)
+                yield event
+            elif event.type in {"status", "warning"} and event.text:
+                yield ("status", event.text)
         if cancellation_event is not None and cancellation_event.is_set():
-            logger.info("solver.image.model.cancelled model=%s", VISION_MODEL)
+            logger.info("solver.image.model.cancelled model=%s", vision.model)
         else:
             logger.info(
                 "solver.image.model.complete model=%s chunks=%s elapsed_seconds=%.2f",
-                VISION_MODEL,
+                vision.model,
                 chunk_count,
                 time.monotonic() - started_at,
             )
-    except Exception as exc:  # pragma: no cover - exercised through integration tests
-        logger.exception("solver.image.model.failed model=%s", VISION_MODEL)
-        if isinstance(exc, httpx.ConnectError):
-            _raise_ollama_connection_error(exc)
+    except Exception as exc:
+        logger.exception("solver.image.model.failed model=%s", vision.model)
         message = str(exc).lower()
         if "too large" in message or "entity too large" in message or "payload too large" in message:
             raise RuntimeError(
                 "The uploaded image is too large for the Ollama model. "
                 "Please upload a smaller image or a lower-resolution scan."
             ) from exc
-        if (
-            "image input is not supported" in message
-            or "mmproj" in message
-            or "not supported" in message
-        ):
-            raise RuntimeError(
-                f"The configured Ollama vision model '{VISION_MODEL}' does not support "
-                "image input. Install a multimodal model and update VISION_MODEL."
-            ) from exc
-        raise
+        if isinstance(exc, GenerationError):
+            raise RuntimeError(str(exc)) from exc
+        raise RuntimeError(explain_ollama_error(exc, vision.model)) from exc
 
 
 def process_image(
@@ -572,81 +408,390 @@ def process_image(
     cancellation_event: Event | None = None,
 ) -> Iterator[str]:
     """Stream one vision-model transcription of an uploaded math problem."""
-    for event_type, text in process_image_events(
+    for event in process_image_events(
         image,
         cancellation_event=cancellation_event,
     ):
-        if event_type == "content":
-            yield text
+        if isinstance(event, FeatureEvent):
+            if event.type == "content":
+                yield event.text
+        elif event[0] == "content":
+            yield event[1]
+
+
+def build_solver_prompt(
+    problem_text: str,
+    *,
+    branch: str | None = None,
+    techniques: tuple[str, ...] = (),
+    additional_technique: str = "",
+) -> str:
+    """Combine the problem, the student's selections, and solver instructions."""
+    context_lines = []
+    if branch:
+        context_lines.append(
+            f"The student classified this problem under the branch of mathematics: {branch}."
+        )
+    if techniques:
+        context_lines.append(
+            "The student suggests these solving techniques as guidance: "
+            + ", ".join(techniques)
+            + "."
+        )
+    if additional_technique:
+        context_lines.append(
+            "Additional guidance from the student: " + additional_technique
+        )
+    if techniques or additional_technique:
+        context_lines.append(
+            "These suggestions are optional. Use them where they genuinely help; "
+            "if a different method is clearly more appropriate, use it and briefly "
+            "explain why."
+        )
+    elif branch:
+        context_lines.append(
+            "No techniques were preselected; choose the most appropriate method(s)."
+        )
+
+    parts = [
+        "Give a clear, step-by-step mathematical derivation with concise "
+        "justifications and explain the concepts used. Show the user-facing "
+        "solution, not private internal thoughts. Write in LaTeX and return "
+        "only the content that belongs inside a LaTeX document body; do not "
+        "include a document class, package imports, document environment, or "
+        "Markdown code fences.",
+        problem_text,
+    ]
+    if context_lines:
+        parts.append("Student context:\n" + "\n".join(context_lines))
+    if branch and MATH_BRANCHES.get(branch):
+        parts.append(
+            "Canonical technique names for this branch: "
+            + ", ".join(MATH_BRANCHES[branch])
+            + "."
+        )
+    parts.append("Here are the instructions I want you to follow:\n\n" + read_prompt())
+    parts.append(LATEX_CONTRACT_PROMPT)
+    return append_completion_marker("\n\n".join(parts))
+
+
+def _solver_messages(
+    problem_text: str,
+    *,
+    branch: str | None,
+    techniques: tuple[str, ...],
+    additional_technique: str,
+) -> list[dict[str, Any]]:
+    return [{
+        "role": "user",
+        "content": build_solver_prompt(
+            problem_text,
+            branch=branch,
+            techniques=techniques,
+            additional_technique=additional_technique,
+        ),
+    }]
 
 
 def solve(
     problem_text: str,
     *,
+    branch: str | None = None,
+    techniques: tuple[str, ...] = (),
+    additional_technique: str = "",
     cancellation_event: Event | None = None,
 ) -> Iterator[str]:
-    """Stream one detailed, user-facing LaTeX solution from the text model.
+    """Yield one completed, validated LaTeX solution from the text model.
 
-    Each streamed text chunk is both displayed in the live status log and
-    accumulated by callers that need the complete solution, such as PDF creation.
+    This compatibility wrapper is used by the direct-to-PDF path.  Interactive
+    solver requests use :func:`solve_events`, which forwards progress and
+    completion metadata to the browser.
     """
+    if cancellation_event is not None and cancellation_event.is_set():
+        logger.info("solver.text.pipeline.cancelled stage=before_model_request")
+        return
+
+    started_at = time.monotonic()
+    solver = role_config("solver")
+    logger.info(
+        "solver.text.model.begin model=%s problem_length=%s",
+        solver.model,
+        len(problem_text),
+    )
     try:
-        if cancellation_event is not None and cancellation_event.is_set():
-            logger.info("solver.text.pipeline.cancelled stage=before_model_request")
-            return
-        started_at = time.monotonic()
-        logger.info("solver.text.model.begin model=%s problem_length=%s", TEXT_MODEL, len(problem_text))
-        client = Client()
-        response_iter = client.chat(
-            model=TEXT_MODEL,
-            messages=[{
-                "role": "user",
-                "content": f"Give a clear, step-by-step mathematical derivation with concise justifications and explain the concepts used. Show the user-facing solution, not private internal thoughts. Write in LaTeX and return only the content that belongs inside a LaTeX document body; do not include a document class, package imports, document environment, or Markdown code fences.\n\n{problem_text}\n\nHere are the instructions I want you to follow:\n\n{read_prompt()}",
-            }],
-            stream=True,
-        )
-        chunk_count = 0
-        for text in stream_ollama_text(
-            response_iter,
+        run = GenerationRun(
+            "solver",
+            _solver_messages(
+                problem_text,
+                branch=branch,
+                techniques=techniques,
+                additional_technique=additional_technique,
+            ),
             cancellation_event=cancellation_event,
-        ):
-            chunk_count += 1
-            yield text
-        if cancellation_event is not None and cancellation_event.is_set():
-            logger.info("solver.text.model.cancelled model=%s", TEXT_MODEL)
-        else:
-            logger.info(
-                "solver.text.model.complete model=%s chunks=%s elapsed_seconds=%.2f",
-                TEXT_MODEL,
-                chunk_count,
-                time.monotonic() - started_at,
+        )
+        for event in run.events():
+            if event.type == "content":
+                yield event.text
+    except GenerationError:
+        raise
+    except Exception as exc:
+        logger.exception("solver.text.model.failed model=%s", solver.model)
+        raise RuntimeError(explain_ollama_error(exc, solver.model)) from exc
+
+    if cancellation_event is not None and cancellation_event.is_set():
+        logger.info("solver.text.model.cancelled model=%s", solver.model)
+        return
+    logger.info(
+        "solver.text.model.complete model=%s chars=%s elapsed_seconds=%.2f",
+        solver.model,
+        run.result.content_chars,
+        time.monotonic() - started_at,
+    )
+
+
+def solve_complete(
+    problem_text: str,
+    *,
+    branch: str | None = None,
+    techniques: tuple[str, ...] = (),
+    additional_technique: str = "",
+    cancellation_event: Event | None = None,
+) -> str:
+    """Return one complete, validated solution without exposing partial text.
+
+    The direct-to-PDF path uses this so a retry can replace a truncated attempt
+    instead of concatenating both attempts.
+    """
+    if cancellation_event is not None and cancellation_event.is_set():
+        logger.info("solver.text.pipeline.cancelled stage=before_model_request")
+        return ""
+    solver = role_config("solver")
+    run = GenerationRun(
+        "solver",
+        _solver_messages(
+            problem_text,
+            branch=branch,
+            techniques=techniques,
+            additional_technique=additional_technique,
+        ),
+        cancellation_event=cancellation_event,
+        store_result=False,
+    )
+    result = run.run()
+    if not result.complete:
+        raise GenerationError(
+            "incomplete_generation",
+            "The model stopped before finishing the solution.",
+        )
+    return result.content
+
+
+def _stream_solver_run(
+    run: GenerationRun,
+    *,
+    problem_text: str,
+    branch: str | None = None,
+    techniques: tuple[str, ...] = (),
+    additional_technique: str = "",
+) -> Iterator[Any]:
+    """Translate generation events into reasoning, content, and technique events."""
+    reasoning_parser = TechniqueMarkerParser(ALL_TECHNIQUES)
+    content_parser = TechniqueMarkerParser(ALL_TECHNIQUES)
+    saw_reasoning = False
+    saw_model_technique = False
+
+    def parser_events(
+        pieces: list[tuple[str, object]],
+        *,
+        channel: str,
+    ) -> Iterator[FeatureEvent]:
+        nonlocal saw_model_technique
+        for kind, value in pieces:
+            if kind == "text" and isinstance(value, str) and value:
+                yield FeatureEvent(channel, text=value)
+            elif kind == "technique":
+                saw_model_technique = True
+                yield FeatureEvent(
+                    "technique",
+                    payload=value.as_payload(source="model"),
+                )
+
+    for event in run.events():
+        if event.type == "reasoning":
+            saw_reasoning = True
+            yield from parser_events(
+                reasoning_parser.feed(event.text),
+                channel="reasoning",
             )
-    except httpx.ConnectError as exc:
-        logger.exception("solver.text.model.failed model=%s reason=connection_error", TEXT_MODEL)
-        _raise_ollama_connection_error(exc)
+            continue
+        if event.type == "content":
+            for kind, value in content_parser.feed(event.text):
+                if kind == "text" and isinstance(value, str) and value:
+                    yield FeatureEvent("content", text=value)
+            continue
+        if event.type == "replace":
+            channel = (event.payload or {}).get("channel", "content")
+            if channel == "reasoning":
+                reasoning_parser = TechniqueMarkerParser(ALL_TECHNIQUES)
+            else:
+                content_parser = TechniqueMarkerParser(ALL_TECHNIQUES)
+            yield event
+            continue
+        if event.type == "reset":
+            channel = (event.payload or {}).get("channel", "content")
+            if channel == "reasoning":
+                reasoning_parser = TechniqueMarkerParser(ALL_TECHNIQUES)
+                saw_reasoning = False
+                saw_model_technique = False
+            else:
+                content_parser = TechniqueMarkerParser(ALL_TECHNIQUES)
+            yield event
+            continue
+        if event.type == "done":
+            for kind, value in content_parser.flush():
+                if kind == "text" and isinstance(value, str) and value:
+                    yield FeatureEvent("content", text=value)
+            yield from parser_events(
+                reasoning_parser.flush(),
+                channel="reasoning",
+            )
+            if not saw_reasoning and not saw_model_technique:
+                for name in derive_techniques_used(
+                    getattr(run.result, "content", ""),
+                    ALL_TECHNIQUES,
+                ):
+                    yield FeatureEvent(
+                        "technique",
+                        payload={
+                            "name": name,
+                            "state": "worked",
+                            "source": "derived",
+                        },
+                    )
+            yield event
+            return
+        yield event
 
 
 def solve_events(
     problem_text: str,
     *,
+    branch: str | None = None,
+    techniques: tuple[str, ...] = (),
+    additional_technique: str = "",
+    source: str = "image",
     cancellation_event: Event | None = None,
-) -> Iterator[tuple[str, str]]:
-    """Yield startup status and user-facing solution content as it is generated."""
-    yield ("status", f"Starting {TEXT_MODEL}...")
+    run_controller: Any = None,
+) -> Iterator[Any]:
+    """Validate the problem, then stream the solution as model events.
+
+    A well-formed negative verdict is emitted as an ``invalid`` event so the
+    browser can restore the form with the classifier's reason. Model or
+    parsing failures are emitted as ``error`` events because they are
+    retryable rather than a property of the user's input.
+    """
+    yield ("status", "Checking that this is a math problem...")
     if cancellation_event is not None and cancellation_event.is_set():
         return
-    for text in solve(problem_text, cancellation_event=cancellation_event):
-        yield ("content", text)
+
+    try:
+        is_math_problem, reason = validate_math_problem(problem_text)
+    except ValidationTimeoutError as exc:
+        yield FeatureEvent(
+            "error",
+            text=str(exc),
+            payload={
+                "code": "validation_timeout",
+                "error": str(exc),
+                "retryable": True,
+            },
+        )
+        return
+    except RuntimeError as exc:
+        yield ("error", str(exc))
+        return
+
+    if not is_math_problem:
+        logger.info(
+            "solver.validation.rejected source=%s problem_length=%s",
+            source,
+            len(problem_text),
+        )
+        yield ("invalid", reason)
+        return
+
+    solver = role_config("solver")
+    yield ("status", "Math problem verified.")
+    yield ("status", f"Starting {solver.model}...")
+    if cancellation_event is not None and cancellation_event.is_set():
+        return
+
+    if run_controller is not None and cancellation_event is None:
+        cancellation_event = run_controller.cancellation_event
+    run = GenerationRun(
+        "solver",
+        _solver_messages(
+            problem_text,
+            branch=branch,
+            techniques=techniques,
+            additional_technique=additional_technique,
+        ),
+        cancellation_event=cancellation_event,
+        controller=run_controller,
+    )
+    try:
+        yield from _stream_solver_run(
+            run,
+            problem_text=problem_text,
+            branch=branch,
+            techniques=techniques,
+            additional_technique=additional_technique,
+        )
+    except GenerationError as exc:
+        logger.warning(
+            "solver.generation.failed code=%s retryable=%s message=%s",
+            exc.code,
+            exc.retryable,
+            exc,
+        )
+        yield FeatureEvent(
+            "error",
+            text=str(exc),
+            payload={
+                "code": exc.code,
+                "error": str(exc),
+                "retryable": exc.retryable,
+            },
+        )
 
 
-async def solve_problem_to_pdf(problem_text: str) -> bytes:
+async def solve_problem_to_pdf(
+    problem_text: str,
+    *,
+    branch: str | None = None,
+    techniques: tuple[str, ...] = (),
+    additional_technique: str = "",
+) -> bytes:
     """Run the solve-then-render pipeline without blocking the event loop.
 
     Both model inference and subprocess-based PDF compilation are synchronous
     operations, so each is moved to a worker thread before awaiting its result.
     """
     logger.info("solver.solve_to_pdf.begin problem_length=%s", len(problem_text))
-    solution = await asyncio.to_thread(lambda: "".join(solve(problem_text)))
-    pdf_bytes = await asyncio.to_thread(generate_pdf_bytes, solution)
+    solution = await asyncio.to_thread(
+        solve_complete,
+        problem_text,
+        branch=branch,
+        techniques=techniques,
+        additional_technique=additional_technique,
+    )
+    pdf_bytes = await asyncio.to_thread(
+        generate_pdf_bytes,
+        solution,
+        model=role_model("solver"),
+        branch=branch,
+        techniques=techniques,
+        extract_answers=False,
+    )
     logger.info("solver.solve_to_pdf.complete output_size_bytes=%s", len(pdf_bytes))
     return pdf_bytes

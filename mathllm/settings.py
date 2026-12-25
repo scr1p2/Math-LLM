@@ -18,6 +18,33 @@ from pathlib import Path
 BASE_DIR = Path(__file__).resolve().parent.parent
 
 
+# --- Environment helpers -------------------------------------------------
+
+def _env_bool(name: str, default: bool = False) -> bool:
+    raw = os.environ.get(name)
+    if raw is None or raw.strip() == "":
+        return default
+    return raw.strip().lower() in {"1", "true", "yes", "on"}
+
+
+def _env_int(name: str, default: int) -> int:
+    raw = os.environ.get(name)
+    return default if raw is None or raw.strip() == "" else int(raw)
+
+
+def _env_float(name: str, default: float) -> float:
+    raw = os.environ.get(name)
+    return default if raw is None or raw.strip() == "" else float(raw)
+
+
+def _env_list(name: str, default: str = "") -> list[str]:
+    return [
+        item.strip()
+        for item in os.environ.get(name, default).split(",")
+        if item.strip()
+    ]
+
+
 class ColoredFormatter(logging.Formatter):
     """Color development log lines by severity for easier scanning."""
 
@@ -40,12 +67,16 @@ class ColoredFormatter(logging.Formatter):
 # See https://docs.djangoproject.com/en/6.1/howto/deployment/checklist/
 
 # SECURITY WARNING: keep the secret key used in production secret!
-SECRET_KEY = 'django-insecure-#d$@faaicdh@p3xytpqg3(o5d=39xh^cw=p1d-tr%6v-ae8wfl'
+SECRET_KEY = os.environ.get(
+    "DJANGO_SECRET_KEY",
+    "django-insecure-#d$@faaicdh@p3xytpqg3(o5d=39xh^cw=p1d-tr%6v-ae8wfl",
+)
 
 # SECURITY WARNING: don't run with debug turned on in production!
-DEBUG = os.environ.get("DJANGO_DEBUG", "True").lower() in {"1", "true", "yes"}
+DEBUG = _env_bool("DJANGO_DEBUG", True)
 
-ALLOWED_HOSTS = []
+ALLOWED_HOSTS = _env_list("DJANGO_ALLOWED_HOSTS", "localhost,127.0.0.1")
+DJANGO_LOG_LEVEL = os.environ.get("DJANGO_LOG_LEVEL", "INFO").upper()
 
 LOGGING = {
     "version": 1,
@@ -72,27 +103,27 @@ LOGGING = {
     "loggers": {
         "django": {
             "handlers": ["development_console"],
-            "level": "INFO",
+            "level": DJANGO_LOG_LEVEL,
             "propagate": False,
         },
         "django.server": {
             "handlers": ["development_console"],
-            "level": "INFO",
+            "level": DJANGO_LOG_LEVEL,
             "propagate": False,
         },
         "mainapp": {
             "handlers": ["development_console"],
-            "level": "INFO",
+            "level": DJANGO_LOG_LEVEL,
             "propagate": False,
         },
         "utility_scripts": {
             "handlers": ["development_console"],
-            "level": "INFO",
+            "level": DJANGO_LOG_LEVEL,
             "propagate": False,
         },
         "manage": {
             "handlers": ["development_console"],
-            "level": "INFO",
+            "level": DJANGO_LOG_LEVEL,
             "propagate": False,
         },
     },
@@ -173,9 +204,9 @@ AUTH_PASSWORD_VALIDATORS = [
 # Internationalization
 # https://docs.djangoproject.com/en/6.1/topics/i18n/
 
-LANGUAGE_CODE = 'en-us'
+LANGUAGE_CODE = os.environ.get("DJANGO_LANGUAGE_CODE", "en-us")
 
-TIME_ZONE = 'UTC'
+TIME_ZONE = os.environ.get("DJANGO_TIME_ZONE", "UTC")
 
 USE_I18N = True
 
@@ -196,3 +227,76 @@ MAILERS = {
         'BACKEND': 'django.core.mail.backends.console.EmailBackend',
     },
 }
+
+
+# Ollama / model configuration
+OLLAMA_HOST = os.environ.get("OLLAMA_HOST", "http://localhost:11434")
+OLLAMA_API_KEY = os.environ.get("OLLAMA_API_KEY", "")
+OLLAMA_VISION_MODEL = os.environ.get("OLLAMA_VISION_MODEL", "qwen2.5vl:7b")
+OLLAMA_TEXT_MODEL = os.environ.get("OLLAMA_TEXT_MODEL", "deepseek-r1:8b")
+OLLAMA_GENERATOR_MODEL = (
+    os.environ.get("OLLAMA_GENERATOR_MODEL") or OLLAMA_TEXT_MODEL
+)
+OLLAMA_KEEP_ALIVE = os.environ.get("OLLAMA_KEEP_ALIVE", "10m")
+
+# The validator classifies typed problems before solving. It defaults to the
+# text model but can be pointed at a faster instruct model.
+OLLAMA_VALIDATOR_MODEL = (
+    os.environ.get("OLLAMA_VALIDATOR_MODEL") or OLLAMA_TEXT_MODEL
+)
+
+OLLAMA_CONNECT_TIMEOUT_SECONDS = _env_int("OLLAMA_CONNECT_TIMEOUT_SECONDS", 10)
+OLLAMA_WRITE_TIMEOUT_SECONDS = _env_int("OLLAMA_WRITE_TIMEOUT_SECONDS", 30)
+OLLAMA_POOL_TIMEOUT_SECONDS = _env_int("OLLAMA_POOL_TIMEOUT_SECONDS", 10)
+# Zero means unlimited. A positive value caps how long a stream may wait for
+# the first chunk (model load/prompt processing) or between chunks.
+OLLAMA_STREAM_IDLE_TIMEOUT_SECONDS = _env_int(
+    "OLLAMA_STREAM_IDLE_TIMEOUT_SECONDS", 0
+)
+# The validator is a non-streaming request, so its read timeout bounds the
+# whole model call. Zero means unlimited; set a positive value to cap it.
+OLLAMA_VALIDATOR_TIMEOUT_SECONDS = _env_int(
+    "OLLAMA_VALIDATOR_TIMEOUT_SECONDS", 0
+)
+
+OLLAMA_VISION_OPTIONS = {
+    "num_ctx": _env_int("OLLAMA_VISION_NUM_CTX", 8000),
+    "num_predict": _env_int("OLLAMA_VISION_NUM_PREDICT", 4000),
+}
+OLLAMA_TEXT_OPTIONS = {
+    "num_ctx": _env_int("OLLAMA_TEXT_NUM_CTX", 32768),
+    "num_predict": _env_int("OLLAMA_TEXT_NUM_PREDICT", 16384),
+}
+OLLAMA_TEXT_THINK = _env_bool("OLLAMA_TEXT_THINK", True)
+OLLAMA_GENERATOR_OPTIONS = {
+    "num_ctx": _env_int("OLLAMA_GENERATOR_NUM_CTX", 32768),
+    "num_predict": _env_int("OLLAMA_GENERATOR_NUM_PREDICT", 16384),
+    "temperature": _env_float("OLLAMA_GENERATOR_TEMPERATURE", 0.7),
+}
+OLLAMA_GENERATOR_THINK = _env_bool("OLLAMA_GENERATOR_THINK", False)
+OLLAMA_GENERATOR_BATCH_SIZE = _env_int("OLLAMA_GENERATOR_BATCH_SIZE", 2)
+OLLAMA_GENERATION_MAX_ATTEMPTS = _env_int("OLLAMA_GENERATION_MAX_ATTEMPTS", 2)
+# Zero disables the overall generation deadline. Set a positive number to cap
+# how long one solver/generator model call may run.
+OLLAMA_GENERATION_DEADLINE_SECONDS = _env_int(
+    "OLLAMA_GENERATION_DEADLINE_SECONDS", 0
+)
+OLLAMA_VALIDATOR_OPTIONS = {
+    "temperature": 0,
+    "num_ctx": _env_int("OLLAMA_VALIDATOR_NUM_CTX", 8192),
+    # Some reasoning models ignore think=False, so the classifier needs room to
+    # finish any hidden reasoning before its JSON verdict.
+    "num_predict": _env_int("OLLAMA_VALIDATOR_NUM_PREDICT", 8192),
+}
+
+OLLAMA_STARTUP_ATTEMPTS = _env_int("OLLAMA_STARTUP_ATTEMPTS", 6)
+OLLAMA_RETRY_INTERVAL_SECONDS = _env_int("OLLAMA_RETRY_INTERVAL_SECONDS", 5)
+OLLAMA_REQUEST_TIMEOUT_SECONDS = _env_int("OLLAMA_REQUEST_TIMEOUT_SECONDS", 10)
+SKIP_OLLAMA_CHECK = _env_bool("SKIP_OLLAMA_CHECK", False)
+
+GENERATOR_MAX_PROBLEMS = _env_int("GENERATOR_MAX_PROBLEMS", 10)
+GENERATOR_MAX_CONCEPTS = _env_int("GENERATOR_MAX_CONCEPTS", 20)
+MAX_SOLVER_PROBLEM_CHARS = _env_int("MAX_SOLVER_PROBLEM_CHARS", 4000)
+MAX_SOLVER_TECHNIQUES = _env_int("MAX_SOLVER_TECHNIQUES", 5)
+# Zero disables the pdflatex wall-clock limit. Set a positive number to cap it.
+PDFLATEX_TIMEOUT_SECONDS = _env_int("PDFLATEX_TIMEOUT_SECONDS", 0)

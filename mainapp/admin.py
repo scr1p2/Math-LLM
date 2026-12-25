@@ -1,3 +1,5 @@
-from django.contrib import admin
+"""Admin registrations for the main application.
 
-# Register your models here.
+There are no database models to register yet. Add registrations here when
+persistent models are introduced.
+"""

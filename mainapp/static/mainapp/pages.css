@@ -1,22 +1,6 @@
 ﻿/* Shared UI shell for feature pages */
-/* Keep feature pages visually consistent while staying reusable for future tools and views. */
-.page-header,
-.feature-page-header {
-  display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 20px;
-  width: min(920px, 100%);
-  margin-bottom: 12px;
-}
-
-.page-theme-switcher {
-  position: fixed;
-  top: 20px;
-  right: 20px;
-  margin-left: auto;
-  z-index: 20;
-}
+/* Keep feature pages visually consistent while staying reusable for future tools and views.
+   The page header and theme switcher layout live in features.css so every page shares them. */
 
 /* Shared feature card, form field, and submission patterns. */
 .feature-card,
@@ -53,7 +37,7 @@
   padding: 14px 16px;
   border: 1px solid var(--line);
   border-radius: 12px;
-  background-color: rgba(9, 11, 15, 0.42);
+  background-color: var(--surface);
   margin-bottom: 20px;
   font-size: clamp(1.2rem, 3vw, 1.8rem);
   color: var(--ink);
@@ -63,7 +47,7 @@
 .feature-field:hover,
 .box:hover {
   border-color: rgba(142, 199, 192, 0.45);
-  background-color: rgba(18, 22, 28, 0.72);
+  background-color: var(--surface-hover);
   transform: translateY(-1px);
 }
 
@@ -108,6 +92,7 @@
 
 .feature-submit-button,
 .submitbutton {
+  position: relative;
   box-sizing: border-box;
   display: flex;
   justify-content: center;
@@ -123,22 +108,40 @@
   font-weight: 600;
   margin-top: 20px;
   cursor: pointer;
-  transition: transform 180ms ease, background-color 180ms ease, border-color 180ms ease, box-shadow 180ms ease;
+  transition: transform 180ms ease, background 180ms ease, border-color 180ms ease, box-shadow 180ms ease, filter 180ms ease;
   box-shadow: 0 10px 20px rgba(142, 199, 192, 0.15);
 }
 
-.feature-submit-button:hover,
-.submitbutton:hover {
-  background-color: rgba(142, 199, 192, 0.2);
+.feature-submit-button:hover:not(:disabled),
+.submitbutton:hover:not(:disabled) {
+  background: linear-gradient(180deg, rgba(142, 199, 192, 0.26), rgba(142, 199, 192, 0.36));
   border-color: var(--solver);
-  transform: translateY(-2px);
-  box-shadow: 0 16px 30px rgba(142, 199, 192, 0.22);
+  transform: translateY(-3px);
+  box-shadow: 0 18px 34px rgba(142, 199, 192, 0.26);
+  filter: brightness(1.04);
+}
+
+.feature-submit-button:active:not(:disabled),
+.submitbutton:active:not(:disabled) {
+  background: linear-gradient(180deg, rgba(142, 199, 192, 0.2), rgba(142, 199, 192, 0.28));
+  transform: translateY(0);
+  box-shadow: 0 8px 16px rgba(142, 199, 192, 0.18);
+  filter: brightness(0.98);
 }
 
 .feature-submit-button:focus-visible,
 .submitbutton:focus-visible {
   outline: 3px solid var(--ink);
   outline-offset: 4px;
+}
+
+.feature-submit-button:disabled,
+.submitbutton:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+  transform: none;
+  box-shadow: none;
+  filter: none;
 }
 
 .hidden {
@@ -160,10 +163,10 @@
 .error-banner {
   margin: 0 0 18px;
   padding: 14px 16px;
-  border: 1px solid rgba(255, 116, 116, 0.4);
+  border: 1px solid var(--error-border);
   border-radius: 12px;
-  background: rgba(127, 36, 36, 0.3);
-  color: #ffe6e6;
+  background: var(--surface-error);
+  color: var(--error-ink);
   font-weight: 600;
   box-shadow: 0 12px 24px rgba(127, 36, 36, 0.18);
 }
@@ -177,7 +180,7 @@
   min-height: 260px;
   text-align: center;
   color: var(--ink);
-  background: rgba(9, 11, 15, 0.18);
+  background: var(--surface-loading);
   border-radius: 12px;
   border: 1px solid var(--line);
   padding: 24px;
@@ -211,7 +214,7 @@
 .status-panel {
   margin-top: 20px;
   padding: 16px 18px;
-  background: rgba(9, 11, 15, 0.42);
+  background: var(--surface);
   border: 1px solid var(--line);
   border-radius: 12px;
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.02);
@@ -279,7 +282,7 @@
 
 .solver-steps {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
   gap: 10px;
   margin: 0 0 14px;
   padding: 0;
@@ -292,7 +295,7 @@
   border: 1px solid var(--line);
   border-radius: 10px;
   color: var(--muted);
-  background: rgba(2, 3, 4, 0.2);
+  background: var(--surface-step);
   font-size: 0.9rem;
   transition: color 180ms ease, border-color 180ms ease, background 180ms ease;
 }
@@ -352,7 +355,7 @@
   padding: 12px 14px;
   border: 1px solid var(--line);
   border-radius: 10px;
-  background: rgba(2, 3, 4, 0.38);
+  background: var(--surface-sunken);
   color: var(--ink);
   line-height: 1.6;
   white-space: pre-wrap;
@@ -393,7 +396,7 @@
 .result-panel {
   margin-top: 20px;
   padding: 18px;
-  background: rgba(9, 11, 15, 0.42);
+  background: var(--surface);
   border: 1px solid var(--line);
   border-radius: 12px;
   color: var(--ink);
@@ -413,6 +416,60 @@
   font-family: inherit;
 }
 
+.result-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-bottom: 0.9rem;
+}
+
+.result-header h3 {
+  margin: 0;
+}
+
+.result-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.result-actions.hidden {
+  display: none;
+}
+
+.result-actions button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 36px;
+  padding: 0.35rem 0.7rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: 0.82rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: transform 160ms ease, border-color 160ms ease, background-color 160ms ease, box-shadow 160ms ease;
+}
+
+.result-actions button:hover:not(:disabled) {
+  border-color: var(--ink);
+  transform: translateY(-1px);
+}
+
+.result-actions button:active:not(:disabled) {
+  transform: translateY(0);
+}
+
+.result-actions button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
 .feature-pdf-viewer,
 .pdf-viewer {
   width: 100%;
@@ -426,47 +483,6 @@
   to {
     transform: rotate(360deg);
   }
-}
-
-body.theme-light {
-  --ink: #18212e;
-  --muted: #536175;
-  --night: #edf3f7;
-  --night-deep: #dfeaf1;
-  --panel: rgba(255, 255, 255, 0.7);
-  --panel-solid: #f7fbff;
-  --panel-hover: #edf5ff;
-  --line: rgba(24, 33, 46, 0.12);
-  --solver: #3ea6a0;
-  --generator: #d8863a;
-  background-image:
-    radial-gradient(circle at 15% 15%, rgba(62, 166, 160, 0.12), transparent 28rem),
-    radial-gradient(circle at 85% 80%, rgba(216, 134, 58, 0.12), transparent 26rem),
-    linear-gradient(145deg, var(--night-deep), var(--night));
-}
-
-body.theme-light .feature-card,
-body.theme-light .inputbox,
-body.theme-light .feature-field,
-body.theme-light .box,
-body.theme-light .feature-status-panel,
-body.theme-light .status-panel,
-body.theme-light .feature-result-panel,
-body.theme-light .result-panel,
-body.theme-light .feature-error-banner,
-body.theme-light .error-banner,
-body.theme-light .feature-loading-screen,
-body.theme-light .loading-screen {
-  background: rgba(255, 255, 255, 0.7);
-}
-
-body.theme-light .feature-status-log,
-body.theme-light .status-log {
-  background: rgba(240, 246, 250, 0.9);
-}
-
-body.theme-light .solver-steps li {
-  background: rgba(240, 246, 250, 0.65);
 }
 
 body.theme-light .status-pill[data-state="reading"] {

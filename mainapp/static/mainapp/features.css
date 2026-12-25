@@ -93,6 +93,16 @@ body {
   --line: rgba(244, 240, 232, 0.16);
   --solver: #8ec7c0;
   --generator: #e2a66f;
+  --surface: rgba(9, 11, 15, 0.42);
+  --surface-hover: rgba(18, 22, 28, 0.72);
+  --surface-sunken: rgba(2, 3, 4, 0.38);
+  --surface-step: rgba(2, 3, 4, 0.2);
+  --surface-loading: rgba(9, 11, 15, 0.18);
+  --surface-error: rgba(127, 36, 36, 0.3);
+  --error-border: rgba(255, 116, 116, 0.4);
+  --error-ink: #ffe6e6;
+  --control-bg: rgba(9, 11, 15, 0.35);
+  --menu-bg: rgba(11, 15, 21, 0.9);
 
   margin: 0;
   padding: 0;
@@ -119,6 +129,16 @@ body.theme-light {
   --line: rgba(24, 33, 46, 0.12);
   --solver: #3ea6a0;
   --generator: #d8863a;
+  --surface: rgba(255, 255, 255, 0.7);
+  --surface-hover: rgba(237, 245, 255, 0.92);
+  --surface-sunken: rgba(240, 246, 250, 0.9);
+  --surface-step: rgba(240, 246, 250, 0.65);
+  --surface-loading: rgba(255, 255, 255, 0.55);
+  --surface-error: rgba(255, 230, 230, 0.85);
+  --error-border: rgba(178, 57, 57, 0.35);
+  --error-ink: #842626;
+  --control-bg: rgba(255, 255, 255, 0.7);
+  --menu-bg: rgba(255, 255, 255, 0.82);
   background-image:
     radial-gradient(circle at 15% 15%, rgba(62, 166, 160, 0.12), transparent 28rem),
     radial-gradient(circle at 85% 80%, rgba(216, 134, 58, 0.12), transparent 26rem),
@@ -139,7 +159,7 @@ body.theme-light {
   padding: 10px 16px;
   border-radius: 999px;
   border: 1px solid var(--line);
-  background: rgba(9, 11, 15, 0.35);
+  background: var(--control-bg);
   color: var(--ink);
   font: inherit;
   cursor: pointer;
@@ -176,13 +196,27 @@ body.theme-light {
   padding: 10px;
   border: 1px solid var(--line);
   border-radius: 14px;
-  background: rgba(11, 15, 21, 0.9);
+  background: var(--menu-bg);
   box-shadow: 0 18px 40px rgba(0, 0, 0, 0.25);
   backdrop-filter: blur(12px);
 }
 
 .theme-menu.is-open {
   display: flex;
+  transform-origin: top right;
+  animation: theme-menu-in 160ms ease-out both;
+}
+
+@keyframes theme-menu-in {
+  from {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.98);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
 }
 
 .theme-option {
@@ -208,16 +242,155 @@ body.theme-light {
   border-color: rgba(142, 199, 192, 0.35);
 }
 
+.theme-option:hover {
+  transform: translateX(2px);
+}
+
 .theme-option.is-selected {
   color: var(--solver);
 }
 
-body.theme-light .theme-toggle {
-  background: rgba(255, 255, 255, 0.7);
+.theme-option.is-selected::after {
+  content: "✓";
+  margin-left: auto;
+  color: var(--solver);
+  font-size: 0.82em;
+  font-weight: 700;
 }
 
-body.theme-light .theme-menu {
-  background: rgba(255, 255, 255, 0.82);
+.theme-toggle:focus-visible,
+.theme-option:focus-visible {
+  outline: 3px solid var(--ink);
+  outline-offset: 3px;
+}
+
+/* Themed native select controls used by Solver and Generator. */
+.select-control {
+  --field-accent: var(--solver);
+  position: relative;
+  display: block;
+  width: 100%;
+}
+
+.select-control.solver-select {
+  --field-accent: var(--solver);
+}
+
+.select-control.generator-select {
+  --field-accent: var(--generator);
+}
+
+.select-control select {
+  appearance: none;
+  -webkit-appearance: none;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 46px;
+  padding: 0.65rem 2.6rem 0.65rem 0.95rem;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background-color: var(--surface-sunken);
+  background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.05), rgba(255, 255, 255, 0));
+  color: var(--ink);
+  font: inherit;
+  line-height: 1.35;
+  cursor: pointer;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
+  transition: border-color 180ms ease, background-color 180ms ease, box-shadow 180ms ease;
+}
+
+.select-control::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  right: 1.05rem;
+  width: 0.5rem;
+  height: 0.5rem;
+  border-right: 2px solid var(--muted);
+  border-bottom: 2px solid var(--muted);
+  transform: translateY(-65%) rotate(45deg);
+  pointer-events: none;
+  transition: border-color 180ms ease;
+}
+
+.select-control:hover select {
+  border-color: var(--field-accent);
+  background-color: var(--surface-hover);
+}
+
+.select-control:hover::after,
+.select-control:focus-within::after {
+  border-color: var(--field-accent);
+}
+
+.select-control select:focus-visible {
+  outline: 3px solid var(--field-accent);
+  outline-offset: 2px;
+  border-color: var(--field-accent);
+}
+
+.select-control select:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.select-control select option {
+  background-color: var(--panel-solid);
+  color: var(--ink);
+}
+
+.select-control select option:disabled {
+  color: var(--muted);
+}
+
+/* Feature-page header: keep the title and theme control in one row so a wide
+   heading cannot slide underneath the fixed switcher on small screens. */
+.page-header,
+.feature-page-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  width: min(920px, 100%);
+  margin-bottom: 12px;
+}
+
+.feature-page-header .title {
+  min-width: 0;
+  margin-bottom: 0;
+  font-size: clamp(2.25rem, 6vw, 4.5rem);
+  line-height: 1.05;
+  overflow-wrap: anywhere;
+}
+
+.feature-page-header .page-theme-switcher {
+  position: static;
+  flex: 0 0 auto;
+  margin-left: auto;
+}
+
+@media (max-width: 560px) {
+  .feature-page-header {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .feature-page-header .page-theme-switcher {
+    margin-left: 0;
+  }
+}
+
+/* Keep content available to assistive technology without showing it. */
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
 }
 
 /* Let action groups wrap on narrow screens while remaining centered. */
@@ -259,6 +432,8 @@ body.theme-light .theme-menu {
 
 .title h1 {
   margin: 0;
+  font-size: inherit;
+  line-height: inherit;
 }
 
 /* Subtle page and heading entrances; reduced-motion users skip these effects below. */
@@ -290,5 +465,267 @@ body.theme-light .theme-menu {
     animation-iteration-count: 1 !important;
     scroll-behavior: auto !important;
     transition-duration: 0.01ms !important;
+  }
+}
+/* Accessible hover/focus descriptions shared by navigation and action buttons. */
+.button-tooltip {
+  position: relative;
+}
+
+.button-tooltip:hover,
+.button-tooltip:focus-visible {
+  /* Keep the tooltip above adjacent buttons that create their own stacking
+     context through transforms or backdrop filters. */
+  z-index: 90;
+}
+
+.button-tooltip[data-tooltip]::after {
+  content: attr(data-tooltip);
+  position: absolute;
+  top: calc(100% + 10px);
+  left: 50%;
+  z-index: 80;
+  box-sizing: border-box;
+  width: max-content;
+  max-width: min(280px, calc(100vw - 32px));
+  padding: 8px 11px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel-solid);
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.28);
+  color: var(--ink);
+  font-size: 0.78rem;
+  font-weight: 500;
+  line-height: 1.35;
+  text-align: center;
+  white-space: normal;
+  opacity: 0;
+  visibility: hidden;
+  transform: translate(-50%, 6px);
+  transition: opacity 160ms ease, transform 160ms ease, visibility 160ms ease;
+  pointer-events: none;
+  box-shadow: 0 12px 26px rgba(0, 0, 0, 0.28);
+}
+
+.button-tooltip[data-tooltip]:hover::after,
+.button-tooltip[data-tooltip]:focus-visible::after {
+  opacity: 1;
+  visibility: visible;
+  transform: translate(-50%, 0);
+}
+
+.button-tooltip[data-tooltip]:disabled::after {
+  display: none;
+}
+
+.button-tooltip-end[data-tooltip]::after {
+  left: auto;
+  right: 0;
+  transform: translate(0, 6px);
+}
+
+.button-tooltip-end[data-tooltip]:hover::after,
+.button-tooltip-end[data-tooltip]:focus-visible::after {
+  transform: translate(0, 0);
+}
+
+/* Solver reasoning, technique tracker, and live guidance controls. */
+.reasoning-panel .reasoning-output {
+  height: 240px;
+  max-height: 360px;
+  border-left: 3px solid var(--solver);
+  color: var(--muted);
+}
+
+.technique-tracker {
+  margin-top: 16px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface-sunken);
+}
+
+.technique-tracker-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.technique-tracker-header h3 {
+  margin: 0;
+  font-size: 0.95rem;
+}
+
+.technique-tracker-source {
+  color: var(--muted);
+  font-size: 0.78rem;
+}
+
+.technique-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.technique-item {
+  display: inline-flex;
+  flex-direction: column;
+  gap: 3px;
+  max-width: 100%;
+  padding: 8px 11px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  font-size: 0.86rem;
+}
+
+.technique-item-heading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.technique-name {
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.technique-state {
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--surface-hover);
+  color: var(--muted);
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
+
+.technique-item.is-trying {
+  border-color: rgba(226, 166, 111, 0.55);
+}
+
+.technique-item.is-trying .technique-state {
+  color: var(--generator);
+  background: rgba(226, 166, 111, 0.16);
+}
+
+.technique-item.is-worked {
+  border-color: rgba(94, 204, 139, 0.5);
+}
+
+.technique-item.is-worked .technique-state {
+  color: #6fd894;
+  background: rgba(94, 204, 139, 0.16);
+}
+
+.technique-item.is-abandoned {
+  border-color: rgba(235, 111, 111, 0.45);
+  opacity: 0.86;
+}
+
+.technique-item.is-abandoned .technique-state {
+  color: #ff9d9d;
+  background: rgba(235, 111, 111, 0.14);
+}
+
+.technique-note,
+.technique-origin {
+  color: var(--muted);
+  font-size: 0.78rem;
+  line-height: 1.35;
+}
+
+.guidance-form {
+  margin-top: 16px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface-sunken);
+}
+
+.guidance-form > label {
+  display: block;
+  margin-bottom: 8px;
+  color: var(--ink);
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
+.guidance-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 10px;
+  align-items: stretch;
+}
+
+.guidance-row textarea {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 62px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  line-height: 1.45;
+  resize: vertical;
+}
+
+.guidance-row textarea:focus-visible {
+  outline: 3px solid var(--solver);
+  outline-offset: 2px;
+}
+
+.guidance-row .guidance-submit {
+  align-self: end;
+  min-height: 42px;
+  border-color: rgba(142, 199, 192, 0.45);
+  color: var(--solver);
+}
+
+.guidance-row .guidance-submit:hover:not(:disabled) {
+  border-color: var(--solver);
+  background: rgba(142, 199, 192, 0.12);
+}
+
+.guidance-row .guidance-submit:focus-visible {
+  outline: 3px solid var(--solver);
+  outline-offset: 2px;
+}
+
+.guidance-status {
+  margin: 8px 0 0;
+  color: var(--muted);
+  font-size: 0.82rem;
+  line-height: 1.4;
+}
+
+.guidance-status.is-error {
+  color: var(--error-ink);
+}
+
+body.theme-light .technique-item.is-worked .technique-state {
+  color: #1b6638;
+}
+
+body.theme-light .technique-item.is-abandoned .technique-state {
+  color: #842626;
+}
+
+@media (max-width: 560px) {
+  .guidance-row {
+    grid-template-columns: 1fr;
+  }
+
+  .guidance-row .guidance-submit {
+    justify-self: start;
   }
 }

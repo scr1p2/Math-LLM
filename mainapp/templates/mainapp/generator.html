@@ -6,10 +6,11 @@
 
 {% block page_styles %}
     <link rel="stylesheet" type="text/css" href="{% static 'mainapp/pages.css' %}">
+    <link rel="stylesheet" type="text/css" href="{% static 'mainapp/generator.css' %}">
 {% endblock %}
 
 {% block page_content %}
-    <div class="mainsection">
+    <div class="mainsection generator-page">
         <div class="page-header feature-page-header">
             <div class="title">
                 <h1>Generator</h1>
@@ -18,9 +19,168 @@
             {% include "mainapp/partials/theme_switcher.html" %}
         </div>
 
-        <div class="inputbox feature-card">
-            <div class="box feature-field">
-                <p>This page is still in development.</p>
+        <div class="inputbox feature-card generator-card">
+            <div id="feature-form-panel" class="feature-form-panel">
+                <div class="description">
+                    <p>Choose the concepts, style, and difficulty for a generated problem set.</p>
+                </div>
+
+                <form
+                    id="generator-form"
+                    method="post"
+                    action="{% url 'generator_generate' %}"
+                    data-max-concepts="{{ max_concepts }}"
+                    data-max-problems="{{ max_problems }}"
+                    data-pdf-url="{% url 'generator_pdf' %}"
+                >
+                    {% csrf_token %}
+
+                    <div class="box feature-field generator-style-field">
+                        <fieldset>
+                            <legend>Problem style</legend>
+                            {% for value, description in styles.items %}
+                                <label class="generator-radio">
+                                    <input type="radio" name="style" value="{{ value }}"{% if value == 'mixed' %} checked{% endif %}>
+                                    <span>
+                                        <strong>{{ value|capfirst }}</strong>
+                                        <small>{{ description }}</small>
+                                    </span>
+                                </label>
+                            {% endfor %}
+                        </fieldset>
+                    </div>
+
+                    <div class="generator-row">
+                        <div class="box feature-field">
+                            <label for="generator-difficulty">Difficulty</label>
+                            <div class="select-control generator-select">
+                                <select id="generator-difficulty" name="difficulty">
+                                    {% for difficulty in difficulties %}
+                                        <option value="{{ difficulty }}"{% if difficulty == 'medium' %} selected{% endif %}>{{ difficulty|capfirst }}</option>
+                                    {% endfor %}
+                                </select>
+                            </div>
+                        </div>
+
+                        <div class="box feature-field">
+                            <label for="generator-count">Number of problems</label>
+                            <input id="generator-count" type="number" name="count" min="1" max="{{ max_problems }}" value="3" inputmode="numeric" required>
+                        </div>
+
+                        <div class="box feature-field generator-solutions-field">
+                            <label class="generator-checkbox" for="generator-solutions">
+                                <input id="generator-solutions" type="checkbox" name="include_solutions" checked>
+                                <span>Include full solutions</span>
+                            </label>
+                        </div>
+                    </div>
+
+                    <section class="box feature-field generator-concepts" aria-labelledby="concepts-heading">
+                        <div class="generator-concepts-header">
+                            <h2 id="concepts-heading">Mathematics concepts</h2>
+                            <p id="concept-count" class="concept-count" aria-live="polite">
+                                <span id="concept-selected-count">0</span> / {{ max_concepts }} selected
+                            </p>
+                        </div>
+
+                        <div class="concept-toolbar">
+                            <label class="visually-hidden" for="concept-search">Search concepts</label>
+                            <input
+                                id="concept-search"
+                                class="concept-search"
+                                type="search"
+                                placeholder="Search concepts"
+                                autocomplete="off"
+                                spellcheck="false"
+                            >
+                            <button id="concept-clear" type="button" class="concept-clear">Clear all</button>
+                        </div>
+
+                        <p id="concept-help" class="concept-help">
+                            Select up to {{ max_concepts }} concepts. Choosing fewer concepts keeps the output focused.
+                        </p>
+                        <p id="concept-limit-message" class="concept-limit-message" role="status" hidden></p>
+                        <p id="concept-no-results" class="concept-no-results" hidden>No matching concepts.</p>
+
+                        {% for domain, concepts in concept_groups.items %}
+                            <fieldset class="concept-group" data-concept-group>
+                                <legend class="concept-group-header">
+                                    <span>{{ domain }}</span>
+                                    <button
+                                        type="button"
+                                        class="concept-select-all"
+                                        data-concept-group="concept-group-{{ forloop.counter }}"
+                                        aria-pressed="false"
+                                    >Select all</button>
+                                </legend>
+                                <div id="concept-group-{{ forloop.counter }}" class="concept-checklist">
+                                    {% for concept in concepts %}
+                                        <label class="generator-checkbox" data-concept-label="{{ concept|lower }}">
+                                            <input type="checkbox" name="concepts" value="{{ concept }}">
+                                            <span>{{ concept }}</span>
+                                        </label>
+                                    {% endfor %}
+                                </div>
+                            </fieldset>
+                        {% endfor %}
+                    </section>
+
+                    <div class="submit feature-submit">
+                        <button
+                            type="submit"
+                            id="generator-submit"
+                            class="submitbutton feature-submit-button button-tooltip"
+                            data-tooltip="Creates the selected problems, adds worked solutions when enabled, and builds a downloadable PDF."
+                            title="Creates the selected problems, adds worked solutions when enabled, and builds a downloadable PDF."
+                            aria-describedby="generator-submit-tooltip"
+                        >Generate problems</button>
+                        <span id="generator-submit-tooltip" class="visually-hidden">Creates the selected problems, adds worked solutions when enabled, and builds a downloadable PDF.</span>
+                    </div>
+                </form>
+            </div>
+
+            <div id="feature-error-banner" class="error-banner feature-error-banner hidden" role="alert" aria-live="assertive" tabindex="-1"></div>
+
+            <div id="feature-status-panel" class="status-panel feature-status-panel hidden">
+                <div class="status-header feature-status-header">
+                    <h3>Generator progress</h3>
+                    <span id="status-pill" class="status-pill feature-status-pill">Working</span>
+                </div>
+                <ol class="solver-steps" aria-label="Generator steps">
+                    <li data-workflow-step="choose">Choose</li>
+                    <li data-workflow-step="generate">Generate</li>
+                    <li data-workflow-step="pdf">PDF</li>
+                    <li data-workflow-step="complete">Complete</li>
+                </ol>
+                <p id="status-message" class="status-message">Preparing the generator...</p>
+                <p id="status-announcer" class="visually-hidden" aria-live="polite"></p>
+                <div id="status-log" class="status-log feature-status-log"></div>
+                <div class="status-actions">
+                    <button id="generator-cancel" type="button" class="generator-secondary hidden">Cancel generation</button>
+                </div>
+            </div>
+
+            <div id="feature-result-panel" class="result-panel feature-result-panel hidden" aria-busy="false">
+                <div class="result-header">
+                    <h3 id="result-title">Generated problem set</h3>
+                    <div id="result-actions" class="result-actions hidden">
+                        <button id="result-copy" type="button" class="generator-secondary">Copy LaTeX</button>
+                        <button id="result-download" type="button" class="generator-secondary">Download .tex</button>
+                        <button id="result-download-pdf" type="button" class="generator-secondary hidden">Download PDF</button>
+                        <button id="result-edit" type="button" class="generator-secondary">Edit options</button>
+                        <button
+                            id="result-again"
+                            type="button"
+                            class="generator-primary button-tooltip button-tooltip-end"
+                            data-tooltip="Generates a fresh problem set using the current selections."
+                            title="Generates a fresh problem set using the current selections."
+                            aria-describedby="result-again-tooltip"
+                        >Generate again</button>
+                        <span id="result-again-tooltip" class="visually-hidden">Generates a fresh problem set using the current selections.</span>
+                    </div>
+                </div>
+                <pre id="result-text"></pre>
+                <iframe id="generator-pdf-viewer" class="pdf-viewer feature-pdf-viewer hidden" title="Generated problems PDF"></iframe>
             </div>
         </div>
     </div>
@@ -28,4 +188,18 @@
     <div class="lower-left">
         <button class="belowbuttons" data-cancel-pending-requests onclick="location.href='/'">Back to Homepage</button>
     </div>
+
+    <div class="lower-right">
+        <button
+            id="generator-view-pdf"
+            type="button"
+            class="belowbuttons hidden"
+            aria-controls="generator-pdf-viewer"
+            aria-expanded="false"
+        >View PDF</button>
+    </div>
+{% endblock %}
+
+{% block page_scripts %}
+    <script src="{% static 'mainapp/js/generator.js' %}"></script>
 {% endblock %}

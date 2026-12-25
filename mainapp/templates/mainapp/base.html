@@ -8,9 +8,28 @@
     {% block page_styles %}{% endblock %}
 </head>
 <body{% block body_attributes %}{% endblock %}>
+    <script>
+        // Apply the stored theme before the first paint to avoid a dark flash.
+        (function () {
+            try {
+                var stored = sessionStorage.getItem('mathllm-theme') || 'dark';
+                var prefersLight = window.matchMedia
+                    && window.matchMedia('(prefers-color-scheme: light)').matches;
+                var resolved = stored === 'system'
+                    ? (prefersLight ? 'light' : 'dark')
+                    : (stored === 'light' ? 'light' : 'dark');
+                document.body.classList.remove('theme-dark', 'theme-light');
+                document.body.classList.add(resolved === 'light' ? 'theme-light' : 'theme-dark');
+            } catch (error) {
+                document.body.classList.add('theme-dark');
+            }
+        })();
+    </script>
+
     {% block page_content %}{% endblock %}
 
     <script src="{% static 'mainapp/js/theme-switcher.js' %}"></script>
+    <script src="{% static 'mainapp/js/streaming.js' %}"></script>
     <script src="{% static 'mainapp/js/cancellable-requests.js' %}"></script>
     {% block page_scripts %}{% endblock %}
 </body>

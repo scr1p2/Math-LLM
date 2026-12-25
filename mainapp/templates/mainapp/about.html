@@ -8,11 +8,13 @@
 {% endblock %}
 
 {% block page_content %}
-    {% include "mainapp/partials/theme_switcher.html" %}
-
     <div class="mainsection">
-        <div class="title">
-            <h1>About</h1>
+        <div class="page-header feature-page-header">
+            <div class="title">
+                <h1>About</h1>
+            </div>
+
+            {% include "mainapp/partials/theme_switcher.html" %}
         </div>
 
         <div class="description">

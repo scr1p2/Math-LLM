@@ -15,8 +15,22 @@
             <h1>MathLLM</h1>
         </div>
         <div class="buttons">
-            <button class="solverbutton" onclick="location.href='/solver'">Go to Solver</button>
-            <button class="generatorbutton" onclick="location.href='/generator'">Go to Problem Generator</button>
+            <button
+                class="solverbutton button-tooltip"
+                data-tooltip="Opens the Solver, where you can type or upload a math problem and get a step-by-step solution PDF."
+                title="Opens the Solver, where you can type or upload a math problem and get a step-by-step solution PDF."
+                aria-describedby="homepage-solver-tooltip"
+                onclick="location.href='/solver'"
+            >Go to Solver</button>
+            <span id="homepage-solver-tooltip" class="visually-hidden">Opens the Solver, where you can type or upload a math problem and get a step-by-step solution PDF.</span>
+            <button
+                class="generatorbutton button-tooltip"
+                data-tooltip="Opens the Problem Generator, where you can create a practice problem set with optional solutions and a PDF."
+                title="Opens the Problem Generator, where you can create a practice problem set with optional solutions and a PDF."
+                aria-describedby="homepage-generator-tooltip"
+                onclick="location.href='/generator'"
+            >Go to Problem Generator</button>
+            <span id="homepage-generator-tooltip" class="visually-hidden">Opens the Problem Generator, where you can create a practice problem set with optional solutions and a PDF.</span>
         </div>
     </div>
 

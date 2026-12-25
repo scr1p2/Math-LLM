@@ -8,18 +8,37 @@
 {% endblock %}
 
 {% block page_content %}
-    {% include "mainapp/partials/theme_switcher.html" %}
-
     <div class="mainsection">
-        <div class="title">
-            <h1>LLMs to Use</h1>
+        <div class="page-header feature-page-header">
+            <div class="title">
+                <h1>LLMs to Use</h1>
+            </div>
+
+            {% include "mainapp/partials/theme_switcher.html" %}
         </div>
 
         <div class="llms-grid">
             <div class="llm-card">
                 <h2>How does it use LLMs?</h2>
                 <p>
-                    This app makes use of models that are chosen by the user themselves. The user can choose to use a model that is hosted on their own machine, or a model that is hosted on a remote server. The app will then use the chosen model to generate text based on the user's input.
+                    MathLLM runs against models served by Ollama. The person running the app
+                    chooses the models through environment variables, so the same interface can
+                    work with local or remote Ollama hosts without exposing model controls to
+                    every visitor.
+                </p>
+                <ul>
+                    <li>Vision model: <code>{{ vision_model }}</code></li>
+                    <li>Text and solver model: <code>{{ text_model }}</code></li>
+                    <li>Problem generator model: <code>{{ generator_model }}</code></li>
+                </ul>
+            </div>
+
+            <div class="llm-card">
+                <h2>Changing models</h2>
+                <p>
+                    Set <code>OLLAMA_VISION_MODEL</code>, <code>OLLAMA_TEXT_MODEL</code>, or
+                    <code>OLLAMA_GENERATOR_MODEL</code> in the app environment, then restart the
+                    server. In-app model selection is planned but not available yet.
                 </p>
             </div>
         </div>

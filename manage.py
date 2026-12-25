@@ -5,46 +5,73 @@ import os
 import sys
 import time
 
-OLLAMA_RETRY_INTERVAL_SECONDS = 5
-OLLAMA_REQUEST_TIMEOUT_SECONDS = 5
-
 logger = logging.getLogger("manage")
 
+SKIP_OLLAMA_FLAG = "--skip-ollama-check"
 
-def _wait_for_ollama():
-    """Wait until the local Ollama service responds to a model-list request."""
 
-    from ollama import Client
+def _wait_for_ollama() -> None:
+    """Check connectivity, installed models, and vision capability at startup.
 
-    client = Client(timeout=OLLAMA_REQUEST_TIMEOUT_SECONDS)
-    attempt = 0
-    started_at = time.monotonic()
-    logger.info(
-        "startup.ollama.wait.begin timeout_seconds=%s retry_interval_seconds=%s",
-        OLLAMA_REQUEST_TIMEOUT_SECONDS,
-        OLLAMA_RETRY_INTERVAL_SECONDS,
+    The wait is bounded so a missing or stopped Ollama service cannot block
+    ``runserver`` forever. Missing models are logged as actionable warnings
+    rather than treated as fatal errors.
+    """
+    from django.conf import settings
+
+    from utility_scripts.ollama import (
+        audit_models,
+        create_client,
+        explain_ollama_error,
     )
 
-    while True:
-        attempt += 1
-        try:
-            logger.debug("startup.ollama.check.begin attempt=%s", attempt)
-            client.list()
-        except Exception as exc:
-            logger.warning(
-                "startup.ollama.check.failed attempt=%s retry_in_seconds=%s error=%s",
-                attempt,
-                OLLAMA_RETRY_INTERVAL_SECONDS,
-                exc,
-            )
-            time.sleep(OLLAMA_RETRY_INTERVAL_SECONDS)
-        else:
+    attempts = max(1, settings.OLLAMA_STARTUP_ATTEMPTS)
+    retry_interval = max(0, settings.OLLAMA_RETRY_INTERVAL_SECONDS)
+    request_timeout = max(1, settings.OLLAMA_REQUEST_TIMEOUT_SECONDS)
+    started_at = time.monotonic()
+
+    logger.info(
+        "startup.ollama.wait.begin attempts=%s request_timeout_seconds=%s "
+        "retry_interval_seconds=%s",
+        attempts,
+        request_timeout,
+        retry_interval,
+    )
+
+    with create_client(timeout=request_timeout) as client:
+        for attempt in range(1, attempts + 1):
+            try:
+                logger.debug("startup.ollama.check.begin attempt=%s", attempt)
+                problems = audit_models(client)
+            except Exception as exc:
+                logger.warning(
+                    "startup.ollama.check.failed attempt=%s retry_in_seconds=%s error=%s",
+                    attempt,
+                    retry_interval,
+                    explain_ollama_error(exc, settings.OLLAMA_TEXT_MODEL),
+                )
+                if attempt < attempts:
+                    time.sleep(retry_interval)
+                continue
+
+            for problem in problems:
+                logger.warning("startup.ollama.model.problem %s", problem)
+
             logger.info(
-                "startup.ollama.wait.complete attempts=%s elapsed_seconds=%.2f",
+                "startup.ollama.wait.complete attempts=%s elapsed_seconds=%.2f "
+                "model_problems=%s",
                 attempt,
                 time.monotonic() - started_at,
+                len(problems),
             )
             return
+
+    logger.warning(
+        "startup.ollama.wait.exhausted attempts=%s elapsed_seconds=%.2f; "
+        "starting Django without a reachable Ollama service",
+        attempts,
+        time.monotonic() - started_at,
+    )
 
 
 def main():
@@ -62,8 +89,16 @@ def main():
         ) from exc
 
     django.setup()
-    if len(sys.argv) > 1 and sys.argv[1] == "runserver" and settings.DEBUG:
+
+    skip_requested = SKIP_OLLAMA_FLAG in sys.argv or settings.SKIP_OLLAMA_CHECK
+    is_runserver = len(sys.argv) > 1 and sys.argv[1] in {"runserver", "runserver_plus"}
+    if is_runserver and settings.DEBUG and not skip_requested:
         _wait_for_ollama()
+    elif skip_requested:
+        logger.info("startup.ollama.skipped reason=explicit")
+
+    # The preflight flag belongs to this wrapper, not to Django.
+    sys.argv[:] = [argument for argument in sys.argv if argument != SKIP_OLLAMA_FLAG]
     execute_from_command_line(sys.argv)
 
 

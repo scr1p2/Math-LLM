@@ -1,31 +1,6 @@
-from django.db import models
+"""Database models for the main application.
 
-
-class ThemePreference(models.Model):
-    """Placeholder model for the user's theme preference."""
-
-    pass
-
-
-class ProblemSubmission(models.Model):
-    """Placeholder model for uploaded problem submission records."""
-
-    pass
-
-
-class ModelExecutionLog(models.Model):
-    """Placeholder model for the model execution audit trail."""
-
-    pass
-
-
-class SolverResult(models.Model):
-    """Placeholder model for solved-problem records."""
-
-    pass
-
-
-class GeneratorTask(models.Model):
-    """Placeholder model for generated problem tasks."""
-
-    pass
+MathLLM is currently stateless: uploads, generated problems, and solver
+results live only for the duration of a request. Add models here when
+persistence or history becomes a real feature rather than a placeholder.
+"""

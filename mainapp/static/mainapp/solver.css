@@ -1,0 +1,296 @@
+/* Solver page */
+
+/* Page-scoped so display rules in this file cannot outrank the hidden state. */
+.solver-page .hidden {
+  display: none;
+}
+
+/* Keep the tall solver card stable instead of lifting it on hover. */
+.solver-card:hover {
+  transform: none;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.22);
+}
+
+/* Shared feature-field rows are horizontal; solver blocks stack vertically. */
+.solver-mode-field,
+.solver-input-panel,
+.solver-branch-field,
+.solver-techniques,
+.solver-notes-field {
+  display: block;
+  align-items: stretch;
+  font-size: 1rem;
+}
+
+.solver-mode-field:hover,
+.solver-input-panel:hover,
+.solver-branch-field:hover,
+.solver-techniques:hover,
+.solver-notes-field:hover {
+  transform: none;
+}
+
+.solver-mode-field fieldset,
+.solver-techniques fieldset {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
+
+.solver-mode-field legend,
+.solver-techniques legend {
+  margin-bottom: 0.7rem;
+  padding: 0;
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.solver-mode-options {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.solver-mode-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.65rem;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface-sunken);
+  cursor: pointer;
+  transition: border-color 160ms ease, background-color 160ms ease;
+}
+
+.solver-mode-option:hover {
+  border-color: var(--solver);
+}
+
+.solver-mode-option:has(input:checked) {
+  border-color: var(--solver);
+  background: rgba(142, 199, 192, 0.12);
+}
+
+.solver-mode-option input {
+  flex: 0 0 auto;
+  margin-top: 0.25rem;
+}
+
+.solver-mode-option strong {
+  display: block;
+  margin-bottom: 2px;
+}
+
+.solver-mode-option small {
+  display: block;
+  color: var(--muted);
+  line-height: 1.4;
+}
+
+.solver-input-panel > label,
+.solver-branch-field > label,
+.solver-notes-field > label {
+  display: block;
+  margin-bottom: 0.5rem;
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.solver-input-panel textarea,
+.solver-input-panel input[type="file"],
+.solver-notes-field input {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface-sunken);
+  color: var(--ink);
+  font: inherit;
+}
+
+.solver-branch-field .select-control select {
+  font-size: 1rem;
+}
+
+.solver-input-panel textarea {
+  min-height: 132px;
+  resize: vertical;
+  line-height: 1.55;
+}
+
+.solver-input-panel textarea:focus-visible,
+.solver-input-panel input[type="file"]:focus-visible,
+.solver-notes-field input:focus-visible {
+  outline: 3px solid var(--solver);
+  outline-offset: 2px;
+}
+
+.solver-help {
+  margin: 0.55rem 0 0;
+  color: var(--muted);
+  font-size: 0.9rem;
+  line-height: 1.45;
+}
+
+.solver-counter {
+  margin: 0.35rem 0 0;
+  color: var(--muted);
+  font-size: 0.82rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.solver-counter.is-warning {
+  color: #f0b35b;
+}
+
+.solver-image-preview {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-top: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface-sunken);
+}
+
+.solver-image-preview img {
+  width: 96px;
+  height: 96px;
+  object-fit: cover;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: #ffffff;
+}
+
+.solver-image-name {
+  margin: 0 0 2px;
+  font-weight: 600;
+  word-break: break-word;
+}
+
+.solver-selection {
+  display: grid;
+  grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.4fr);
+  gap: 16px;
+  align-items: start;
+}
+
+.solver-techniques-header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 0.35rem;
+}
+
+.solver-techniques-header h2 {
+  margin: 0;
+  color: var(--muted);
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+.solver-technique-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.solver-technique {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 7px 11px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface-sunken);
+  color: var(--ink);
+  font-size: 0.88rem;
+  cursor: pointer;
+  transition: border-color 150ms ease, background-color 150ms ease, opacity 150ms ease;
+}
+
+.solver-technique:hover {
+  border-color: var(--solver);
+}
+
+.solver-technique:has(input:checked) {
+  border-color: var(--solver);
+  background: rgba(142, 199, 192, 0.16);
+}
+
+.solver-technique:has(input:disabled) {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.solver-technique input {
+  margin: 0;
+}
+
+.solver-techniques .solver-help {
+  margin-top: 0;
+  margin-bottom: 0.6rem;
+}
+
+.solver-steps-four {
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+}
+
+.solver-cancel-button {
+  margin-top: 14px;
+  padding: 10px 18px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel);
+  color: var(--ink);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 160ms ease, background-color 160ms ease;
+}
+
+.solver-cancel-button:hover {
+  border-color: var(--ink);
+}
+
+.solver-cancel-button:focus-visible {
+  outline: 3px solid var(--solver);
+  outline-offset: 2px;
+}
+
+.solver-cancel-button:disabled {
+  opacity: 0.55;
+  cursor: progress;
+}
+
+.status-pill[data-state="validating"] {
+  color: #ffe0a6;
+  background: rgba(190, 133, 38, 0.2);
+  border-color: rgba(230, 177, 82, 0.45);
+}
+
+body.theme-light .status-pill[data-state="validating"] {
+  color: #74500d;
+}
+
+body.theme-light .solver-counter.is-warning {
+  color: #8a5a06;
+}
+
+@media (max-width: 760px) {
+  .solver-mode-options,
+  .solver-selection {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 560px) {
+  .solver-steps-four {
+    grid-template-columns: 1fr;
+  }
+}

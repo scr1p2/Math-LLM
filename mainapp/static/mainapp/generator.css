@@ -1,0 +1,410 @@
+/* Problem generator page */
+
+/* Keep the tall generator card stable instead of lifting it on hover. */
+.generator-card:hover {
+  transform: none;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.22);
+}
+
+/* Generator fields use normal form typography rather than the oversized
+   shared feature-field scale. */
+.generator-style-field,
+.generator-concepts {
+  display: block;
+  align-items: stretch;
+  font-size: 1rem;
+}
+
+.generator-style-field:hover,
+.generator-concepts:hover {
+  transform: none;
+}
+
+.generator-style-field fieldset,
+.generator-concepts fieldset {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
+
+.generator-style-field legend,
+.generator-concepts legend {
+  margin-bottom: 0.6rem;
+  padding: 0;
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.generator-radio {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.6rem;
+  padding: 0.45rem 0;
+  cursor: pointer;
+}
+
+.generator-radio input {
+  flex: 0 0 auto;
+  margin-top: 0.25rem;
+}
+
+.generator-radio > span {
+  min-width: 0;
+}
+
+.generator-radio strong {
+  display: block;
+  color: var(--ink);
+  font-size: 0.98rem;
+}
+
+.generator-radio small {
+  display: block;
+  margin-top: 0.15rem;
+  color: var(--muted);
+  font-size: 0.88rem;
+  line-height: 1.45;
+}
+
+/* Difficulty, count, and solutions share a responsive row. */
+.generator-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 0.75rem;
+}
+
+.generator-row .feature-field {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.4rem;
+  margin-bottom: 20px;
+  font-size: 1rem;
+}
+
+.generator-row .feature-field:hover {
+  transform: none;
+}
+
+.generator-row .feature-field label {
+  color: var(--muted);
+  font-size: 0.92rem;
+  font-weight: 600;
+}
+
+.generator-row .feature-field input[type="number"] {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 42px;
+  padding: 0.5rem 0.65rem;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface-sunken);
+  color: var(--ink);
+  font: inherit;
+  font-size: 0.95rem;
+}
+
+.generator-row .feature-field input[type="number"]:focus-visible {
+  outline: 3px solid var(--generator);
+  outline-offset: 2px;
+}
+
+.generator-row .select-control select {
+  min-height: 42px;
+  font-size: 0.95rem;
+}
+
+.generator-solutions-field {
+  justify-content: center;
+}
+
+.generator-solutions-field .generator-checkbox {
+  font-size: 0.95rem;
+}
+
+/* Concept checklist header and filtering controls. */
+.generator-concepts-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+  margin-bottom: 0.6rem;
+}
+
+.generator-concepts-header h2 {
+  margin: 0;
+  color: var(--ink);
+  font-size: 1.1rem;
+}
+
+.concept-count {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.88rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.concept-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem;
+  margin-bottom: 0.45rem;
+}
+
+.concept-search {
+  box-sizing: border-box;
+  flex: 1 1 220px;
+  min-height: 42px;
+  padding: 0.5rem 0.7rem;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface-sunken);
+  color: var(--ink);
+  font: inherit;
+  font-size: 0.95rem;
+}
+
+.concept-search:focus-visible,
+.concept-clear:focus-visible,
+.concept-select-all:focus-visible,
+.generator-secondary:focus-visible,
+.generator-primary:focus-visible,
+.generator-checkbox input:focus-visible,
+.generator-radio input:focus-visible {
+  outline: 3px solid var(--generator);
+  outline-offset: 2px;
+}
+
+.concept-clear,
+.concept-select-all,
+.generator-secondary,
+.generator-primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 36px;
+  padding: 0.35rem 0.7rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: 0.82rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 160ms ease, background-color 160ms ease, color 160ms ease;
+}
+
+.concept-clear:hover,
+.concept-select-all:hover,
+.generator-secondary:hover {
+  border-color: var(--generator);
+  background: rgba(226, 166, 111, 0.12);
+}
+
+.concept-clear:disabled,
+.concept-select-all:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.concept-select-all[aria-pressed="true"] {
+  border-color: var(--generator);
+  color: var(--generator);
+}
+
+.generator-primary {
+  border-color: rgba(142, 199, 192, 0.55);
+  background: rgba(142, 199, 192, 0.16);
+  transition: transform 160ms ease, border-color 160ms ease, background-color 160ms ease, box-shadow 160ms ease;
+}
+
+.generator-primary:hover:not(:disabled) {
+  border-color: var(--solver);
+  background: rgba(142, 199, 192, 0.28);
+  transform: translateY(-2px);
+  box-shadow: 0 10px 20px rgba(142, 199, 192, 0.22);
+}
+
+.generator-primary:active:not(:disabled) {
+  transform: translateY(0);
+  box-shadow: 0 4px 10px rgba(142, 199, 192, 0.16);
+}
+
+.generator-primary:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+  transform: none;
+  box-shadow: none;
+}
+
+.generator-page .hidden,
+.generator-secondary.hidden,
+.generator-primary.hidden {
+  display: none;
+}
+
+.concept-help,
+.concept-limit-message,
+.concept-no-results {
+  margin: 0.25rem 0 0.65rem;
+  font-size: 0.88rem;
+  line-height: 1.45;
+}
+
+.concept-help {
+  color: var(--muted);
+}
+
+.concept-limit-message {
+  color: var(--generator);
+  font-weight: 600;
+}
+
+.concept-no-results {
+  color: var(--muted);
+}
+
+.concept-group {
+  padding: 0.65rem 0;
+  border-top: 1px solid var(--line);
+  min-width: 0;
+}
+
+.concept-group:first-of-type {
+  border-top: 0;
+}
+
+.concept-group-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  width: 100%;
+  margin-bottom: 0.4rem;
+  padding: 0;
+  color: var(--ink);
+  font-size: 0.95rem;
+  font-weight: 600;
+}
+
+.concept-group-header > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.concept-checklist {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 0.15rem 1rem;
+}
+
+.generator-checkbox {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.45rem;
+  padding: 0.2rem 0;
+  color: var(--ink);
+  font-size: 0.95rem;
+  cursor: pointer;
+}
+
+.generator-checkbox input {
+  flex: 0 0 auto;
+  margin-top: 0.25rem;
+}
+
+.generator-checkbox[hidden],
+.concept-group[hidden] {
+  display: none;
+}
+
+.generator-checkbox input:disabled + span {
+  color: var(--muted);
+  opacity: 0.75;
+}
+
+/* Progress and result surfaces. */
+.status-message {
+  margin: 0 0 0.75rem;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+.status-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  margin-top: 0.85rem;
+}
+
+.result-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-bottom: 0.9rem;
+}
+
+.result-header h3 {
+  margin: 0;
+}
+
+.result-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.result-actions.hidden {
+  display: none;
+}
+
+#result-text {
+  box-sizing: border-box;
+  max-height: 60vh;
+  overflow: auto;
+  margin: 0;
+  padding: 0.9rem 1rem;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface-sunken);
+  color: var(--ink);
+  font-family: "Cascadia Code", Consolas, "Courier New", monospace;
+  font-size: 0.88rem;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+#generator-pdf-viewer {
+  margin-top: 16px;
+}
+
+@media (max-width: 640px) {
+  .generator-row {
+    grid-template-columns: 1fr;
+  }
+
+  .concept-toolbar {
+    align-items: stretch;
+  }
+
+  .concept-search {
+    flex-basis: 100%;
+  }
+
+  .concept-checklist {
+    grid-template-columns: 1fr;
+  }
+
+  .result-header {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+}

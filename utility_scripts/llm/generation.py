@@ -43,6 +43,20 @@ def _usage_payload(usage: Usage) -> dict[str, int]:
     return asdict(usage)
 
 
+def _output_limit(options: dict[str, Any], role: RoleConfig) -> int | None:
+    """Return the positive output cap, or None when generation is unlimited.
+
+    Ollama treats a negative ``num_predict`` (normally -1) as unlimited. This
+    app also treats 0 and any non-numeric value as unlimited so the UI never
+    advertises a nonsensical budget such as "limit 0" or "limit -1".
+    """
+    value = options.get("num_predict", role.num_predict)
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    value = int(value)
+    return value if value > 0 else None
+
+
 def _merge_usage(total: Usage, addition: Usage) -> Usage:
     return Usage(
         eval_count=total.eval_count + addition.eval_count,
@@ -533,8 +547,8 @@ class GenerationRun:
                 result.finish_reason,
                 result.content_chars,
                 result.reasoning_chars,
-                options.get("num_predict", self.role.num_predict),
-                options.get("num_ctx", self.role.num_ctx),
+                _output_limit(self.options, self.role) or "unlimited",
+                self.role.num_ctx,
                 time.monotonic() - attempt_started_at,
                 error.code,
             )
@@ -602,19 +616,22 @@ class GenerationRun:
         estimated_tokens = result.usage.eval_count
         if not estimated_tokens:
             estimated_tokens = (result.content_chars + result.reasoning_chars) // 4
-        return FeatureEvent(
-            "progress",
-            payload={
-                "stage": stage,
-                "elapsed_seconds": round(time.monotonic() - started_at, 1),
-                "chars": result.content_chars,
-                "reasoning_chars": result.reasoning_chars,
-                "tokens": estimated_tokens,
-                "tokens_estimated": not bool(result.usage.eval_count),
-                "limit": self.options.get("num_predict", self.role.num_predict),
-                "attempt": attempt,
-            },
-        )
+        limit = _output_limit(self.options, self.role)
+        payload: dict[str, Any] = {
+            "stage": stage,
+            "elapsed_seconds": round(time.monotonic() - started_at, 1),
+            "chars": result.content_chars,
+            "reasoning_chars": result.reasoning_chars,
+            "attempt": attempt,
+        }
+        if limit is None:
+            # Unlimited generation has no budget to report. Keep the stream
+            # quiet instead of showing "limit -1" or a misleading token cap.
+            return FeatureEvent("progress", payload=payload)
+        payload["tokens"] = estimated_tokens
+        payload["tokens_estimated"] = not bool(result.usage.eval_count)
+        payload["limit"] = limit
+        return FeatureEvent("progress", payload=payload)
 
     def _completion_error(self, result: GenerationResult) -> GenerationError | None:
         if result.finish_reason in {"length", "incomplete", "unknown"}:

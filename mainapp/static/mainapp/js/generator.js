@@ -17,8 +17,12 @@ const resultPanel = document.getElementById('feature-result-panel');
 const resultTitle = document.getElementById('result-title');
 const resultText = document.getElementById('result-text');
 const resultActions = document.getElementById('result-actions');
-const pdfViewer = document.getElementById('generator-pdf-viewer');
 const viewPdfButton = document.getElementById('generator-view-pdf');
+const pdfViewerController = window.mathLlmPdfViewer.create({
+    dialog: document.getElementById('pdf-viewer-dialog'),
+    trigger: viewPdfButton,
+    onDownload: downloadGeneratedPdf,
+});
 const errorBanner = document.getElementById('feature-error-banner');
 const cancelButton = document.getElementById('generator-cancel');
 const conceptSearch = document.getElementById('concept-search');
@@ -52,10 +56,8 @@ const status = streaming.createStatusController({
 
 let generatedText = '';
 let generatedPdfBlob = null;
-let generatedPdfUrl = '';
 let generatedPdfViewUrl = '';
 let generatedPdfFilename = 'mathllm-problems.pdf';
-let generatedPdfLoaded = false;
 let generationStartedAt = '';
 let generatorCompletion = null;
 
@@ -182,18 +184,9 @@ function resetDisplay() {
     generatedPdfBlob = null;
     generatedPdfFilename = 'mathllm-problems.pdf';
     generatedPdfViewUrl = '';
-    generatedPdfLoaded = false;
     generatorCompletion = null;
-    if (generatedPdfUrl) {
-        URL.revokeObjectURL(generatedPdfUrl);
-        generatedPdfUrl = '';
-    }
-    if (pdfViewer) {
-        pdfViewer.removeAttribute('src');
-    }
-    setHidden(pdfViewer, true);
+    pdfViewerController.reset();
     setHidden(viewPdfButton, true);
-    resetViewPdfButton();
     setHidden(downloadPdfButton, true);
     if (resultText) {
         resultText.textContent = '';
@@ -212,11 +205,11 @@ function resetDisplay() {
 function returnToMenu() {
     // Hide every workflow-only surface so the default menu is the only thing
     // left on screen after an error. The error banner stays visible.
+    pdfViewerController.reset();
     setHidden(resultPanel, true);
     setHidden(statusPanel, true);
     setHidden(resultActions, true);
     setHidden(viewPdfButton, true);
-    resetViewPdfButton();
     setHidden(cancelButton, true);
     setHidden(formPanel, false);
     setStatusPill('', '');
@@ -301,52 +294,16 @@ async function buildPdf(signal) {
 
     generatedPdfBlob = blob;
     generatedPdfViewUrl = pdfViewUrl;
-    generatedPdfLoaded = false;
-    if (pdfViewUrl) {
-        generatedPdfUrl = pdfViewUrl;
-    } else {
-        generatedPdfUrl = URL.createObjectURL(blob);
-    }
-    setHidden(pdfViewer, true);
+    pdfViewerController.setPdf({
+        blob,
+        viewUrl: pdfViewUrl,
+        filename: generatedPdfFilename,
+    });
     setHidden(viewPdfButton, false);
-    resetViewPdfButton();
     setHidden(downloadPdfButton, false);
     appendStatus(
         'PDF ready. Use View PDF in the bottom-right corner or Download PDF to save it.',
     );
-}
-
-function resetViewPdfButton() {
-    if (!viewPdfButton) {
-        return;
-    }
-    viewPdfButton.textContent = 'View PDF';
-    viewPdfButton.setAttribute('aria-expanded', 'false');
-}
-
-function toggleGeneratedPdf() {
-    if (!pdfViewer || (!generatedPdfBlob && !generatedPdfViewUrl)) {
-        return;
-    }
-
-    const isHidden = pdfViewer.classList.contains('hidden');
-    if (!isHidden) {
-        setHidden(pdfViewer, true);
-        resetViewPdfButton();
-        return;
-    }
-
-    if (!generatedPdfLoaded) {
-        pdfViewer.src = generatedPdfUrl;
-        generatedPdfLoaded = true;
-    }
-    setHidden(pdfViewer, false);
-    if (viewPdfButton) {
-        viewPdfButton.textContent = 'Hide PDF';
-        viewPdfButton.setAttribute('aria-expanded', 'true');
-    }
-    pdfViewer.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    announce('PDF shown.');
 }
 
 async function startGeneration() {
@@ -434,8 +391,8 @@ async function startGeneration() {
             setHidden(cancelButton, true);
             setHidden(resultActions, false);
             setHidden(downloadPdfButton, true);
+            pdfViewerController.reset();
             setHidden(viewPdfButton, true);
-            resetViewPdfButton();
             announce('Generation incomplete. The problem set may be truncated.');
             return;
         }
@@ -446,10 +403,9 @@ async function startGeneration() {
             if (pdfError.name === 'AbortError') {
                 throw pdfError;
             }
-            setHidden(pdfViewer, true);
+            pdfViewerController.reset();
             setHidden(downloadPdfButton, true);
             setHidden(viewPdfButton, true);
-            resetViewPdfButton();
             appendStatus(pdfError.message);
             setStatusMessage(
                 'Problem set ready. PDF unavailable — download the LaTeX source instead.',
@@ -492,8 +448,8 @@ async function startGeneration() {
             setHidden(resultPanel, false);
             setHidden(resultActions, false);
             setHidden(downloadPdfButton, true);
+            pdfViewerController.reset();
             setHidden(viewPdfButton, true);
-            resetViewPdfButton();
             setHidden(cancelButton, true);
             showError(errorMessage);
             announce('Generation incomplete. The problem set may be truncated.');
@@ -572,16 +528,14 @@ function downloadGeneratedPdf() {
     }
 
     const useViewUrl = Boolean(generatedPdfViewUrl);
-    const url = generatedPdfViewUrl
-        || generatedPdfUrl
-        || URL.createObjectURL(generatedPdfBlob);
+    const url = generatedPdfViewUrl || URL.createObjectURL(generatedPdfBlob);
     const link = document.createElement('a');
     link.href = url;
     link.download = generatedPdfFilename;
     document.body.appendChild(link);
     link.click();
     link.remove();
-    if (!useViewUrl && !generatedPdfUrl) {
+    if (!useViewUrl) {
         window.setTimeout(() => URL.revokeObjectURL(url), 0);
     }
     announce('PDF download started.');
@@ -636,7 +590,6 @@ editButton?.addEventListener('click', restoreForm);
 againButton?.addEventListener('click', startGeneration);
 copyButton?.addEventListener('click', copyGeneratedText);
 downloadButton?.addEventListener('click', downloadGeneratedText);
-viewPdfButton?.addEventListener('click', toggleGeneratedPdf);
 downloadPdfButton?.addEventListener('click', downloadGeneratedPdf);
 
 if (form) {

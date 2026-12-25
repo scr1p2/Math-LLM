@@ -685,20 +685,79 @@ body.theme-light {
 }
 
 .guidance-row .guidance-submit {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
   align-self: end;
+  min-width: 140px;
   min-height: 42px;
-  border-color: rgba(142, 199, 192, 0.45);
+  padding: 0 16px;
+  border: 1px solid rgba(142, 199, 192, 0.55);
+  border-radius: 999px;
+  background: rgba(142, 199, 192, 0.14);
   color: var(--solver);
+  font: inherit;
+  font-size: 0.86rem;
+  font-weight: 700;
+  line-height: 1.2;
+  cursor: pointer;
+  appearance: none;
+  transition: border-color 160ms ease, background-color 160ms ease,
+    transform 160ms ease, box-shadow 160ms ease;
 }
 
 .guidance-row .guidance-submit:hover:not(:disabled) {
   border-color: var(--solver);
-  background: rgba(142, 199, 192, 0.12);
+  background: rgba(142, 199, 192, 0.24);
+}
+
+.guidance-row .guidance-submit:active:not(:disabled) {
+  transform: translateY(1px);
 }
 
 .guidance-row .guidance-submit:focus-visible {
   outline: 3px solid var(--solver);
   outline-offset: 2px;
+}
+
+.guidance-row .guidance-submit:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+  transform: none;
+  box-shadow: none;
+}
+
+.guidance-row .guidance-submit.is-sending {
+  pointer-events: none;
+}
+
+.guidance-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 12px;
+  margin-top: 8px;
+}
+
+.guidance-hint {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.78rem;
+  line-height: 1.4;
+}
+
+.guidance-count {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.guidance-count.is-near-limit {
+  color: var(--error-ink);
 }
 
 .guidance-status {
@@ -725,7 +784,18 @@ body.theme-light .technique-item.is-abandoned .technique-state {
     grid-template-columns: 1fr;
   }
 
-  .guidance-row .guidance-submit {
+.guidance-row .guidance-submit {
     justify-self: start;
+    width: 100%;
+  }
+
+  .guidance-footer {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .guidance-count {
+    margin-left: 0;
   }
 }

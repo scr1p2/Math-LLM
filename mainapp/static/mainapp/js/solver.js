@@ -26,6 +26,7 @@ const guidanceForm = document.getElementById('solver-guidance-form');
 const guidanceInput = document.getElementById('solver-guidance-input');
 const guidanceSubmit = document.getElementById('solver-guidance-submit');
 const guidanceStatus = document.getElementById('solver-guidance-status');
+const guidanceCount = document.getElementById('solver-guidance-count');
 const resultPanel = document.getElementById('feature-result-panel') || document.getElementById('result-panel');
 const resultText = document.getElementById('result-text');
 const resultTitle = document.getElementById('result-title');
@@ -33,8 +34,12 @@ const resultActions = document.getElementById('solver-result-actions');
 const resultCopy = document.getElementById('solver-result-copy');
 const resultDownload = document.getElementById('solver-result-download');
 const resultDownloadPdf = document.getElementById('solver-result-download-pdf');
-const pdfViewer = document.getElementById('feature-pdf-viewer') || document.getElementById('pdf-viewer');
 const viewPdfButton = document.getElementById('solver-view-pdf');
+const pdfViewerController = window.mathLlmPdfViewer.create({
+    dialog: document.getElementById('pdf-viewer-dialog'),
+    trigger: viewPdfButton,
+    onDownload: downloadSolutionPdf,
+});
 const statusPanel = document.getElementById('feature-status-panel') || document.getElementById('status-panel');
 const guidanceUrl = guidanceForm?.dataset.guidanceUrl || statusPanel?.dataset.guidanceUrl || '';
 const statusLog = document.getElementById('status-log');
@@ -65,6 +70,9 @@ const maxTechniques = Number(form?.dataset.maxTechniques || 5);
 const maxProblemChars = Number(form?.dataset.maxProblemChars || 4000);
 const minProblemChars = 10;
 const maxImageBytes = 15 * 1024 * 1024;
+const guidanceMaxLength = guidanceInput?.maxLength
+    ? Number(guidanceInput.maxLength)
+    : 500;
 
 const setHidden = streaming.setHidden;
 const status = streaming.createStatusController({
@@ -95,16 +103,15 @@ const loadingStates = {
 
 let currentMode = 'text';
 let workflowStartedAt = '';
-let pdfObjectUrl = '';
 let solutionPdfViewUrl = '';
 let imagePreviewUrl = '';
 let currentSolutionLatex = '';
 let solutionPdfBlob = null;
 let solutionPdfFilename = 'solution.pdf';
-let solutionPdfLoaded = false;
 let solverCompletion = null;
 let activeRunId = '';
 let solvingActive = false;
+let guidanceInFlight = false;
 const techniqueStates = new Map();
 const defaultGuidanceStatus = 'Guidance is applied at the next step using the reasoning and draft so far.';
 const techniqueStateLabels = {
@@ -172,29 +179,44 @@ function setGuidanceStatus(text, isError = false) {
     guidanceStatus.classList.toggle('is-error', isError);
 }
 
+function updateGuidanceCount() {
+    if (!guidanceCount || !guidanceInput) {
+        return;
+    }
+    const length = guidanceInput.value.length;
+    guidanceCount.textContent = `${length} / ${guidanceMaxLength}`;
+    guidanceCount.classList.toggle('is-near-limit', length >= guidanceMaxLength - 20);
+}
+
+function refreshGuidanceSubmit() {
+    if (!guidanceSubmit) {
+        return;
+    }
+    const enabled = solvingActive && !guidanceInFlight;
+    guidanceSubmit.disabled = !enabled;
+    guidanceSubmit.classList.toggle('is-sending', guidanceInFlight);
+    guidanceSubmit.textContent = guidanceInFlight ? 'Sending...' : 'Send guidance';
+    guidanceSubmit.setAttribute('aria-busy', guidanceInFlight ? 'true' : 'false');
+    if (guidanceInput) {
+        guidanceInput.disabled = !solvingActive;
+    }
+}
+
 function startGuidanceComposer() {
     if (!guidanceForm || !guidanceUrl) {
         return;
     }
     solvingActive = true;
     setHidden(guidanceForm, false);
-    if (guidanceInput) {
-        guidanceInput.disabled = false;
-    }
-    if (guidanceSubmit) {
-        guidanceSubmit.disabled = false;
-    }
+    guidanceInFlight = false;
+    refreshGuidanceSubmit();
+    updateGuidanceCount();
     setGuidanceStatus(defaultGuidanceStatus);
 }
 
 function stopGuidanceComposer() {
     solvingActive = false;
-    if (guidanceInput) {
-        guidanceInput.disabled = true;
-    }
-    if (guidanceSubmit) {
-        guidanceSubmit.disabled = true;
-    }
+    refreshGuidanceSubmit();
     setHidden(guidanceForm, true);
 }
 
@@ -204,6 +226,9 @@ function resetGuidanceComposer() {
     if (guidanceInput) {
         guidanceInput.value = '';
     }
+    guidanceInFlight = false;
+    refreshGuidanceSubmit();
+    updateGuidanceCount();
     setGuidanceStatus(defaultGuidanceStatus);
 }
 
@@ -304,20 +329,13 @@ function handleTechniqueEvent(payload) {
 function resetResultDisplay() {
     resultText.textContent = '';
     setHidden(resultText, false);
-    setHidden(pdfViewer, true);
+    pdfViewerController.reset();
     setHidden(viewPdfButton, true);
-    resetViewPdfButton();
     setHidden(resultActions, true);
-    pdfViewer.removeAttribute('src');
-    if (pdfObjectUrl) {
-        URL.revokeObjectURL(pdfObjectUrl);
-        pdfObjectUrl = '';
-    }
     currentSolutionLatex = '';
     solutionPdfBlob = null;
     solutionPdfFilename = 'solution.pdf';
     solutionPdfViewUrl = '';
-    solutionPdfLoaded = false;
     solverCompletion = null;
     resultTitle.textContent = 'LLM response';
     clearStatusLog();
@@ -344,61 +362,21 @@ function showPdfResult(blob, filename, viewUrl = '') {
         throw new Error('The solver returned an empty PDF.');
     }
 
-    if (pdfObjectUrl) {
-        URL.revokeObjectURL(pdfObjectUrl);
-    }
     solutionPdfBlob = blob;
     solutionPdfFilename = filename || solutionPdfFilename;
     solutionPdfViewUrl = viewUrl || '';
-    if (solutionPdfViewUrl) {
-        pdfObjectUrl = solutionPdfViewUrl;
-    } else {
-        pdfObjectUrl = URL.createObjectURL(blob);
-    }
-    solutionPdfLoaded = false;
-    pdfViewer.removeAttribute('src');
-    setHidden(pdfViewer, true);
+    pdfViewerController.setPdf({
+        blob,
+        viewUrl: solutionPdfViewUrl,
+        filename: solutionPdfFilename,
+    });
     resultText.textContent = currentSolutionLatex;
     setHidden(resultText, false);
     setHidden(resultActions, false);
     setHidden(viewPdfButton, false);
-    resetViewPdfButton();
     resultTitle.textContent = 'Solution PDF';
     showStatusPanel();
     showResult();
-}
-
-function resetViewPdfButton() {
-    if (!viewPdfButton) {
-        return;
-    }
-    viewPdfButton.textContent = 'View PDF';
-    viewPdfButton.setAttribute('aria-expanded', 'false');
-}
-
-function toggleSolutionPdf() {
-    if (!pdfViewer || (!solutionPdfBlob && !solutionPdfViewUrl)) {
-        return;
-    }
-
-    const isHidden = pdfViewer.classList.contains('hidden');
-    if (!isHidden) {
-        setHidden(pdfViewer, true);
-        resetViewPdfButton();
-        return;
-    }
-
-    if (!solutionPdfLoaded) {
-        pdfViewer.src = pdfObjectUrl;
-        solutionPdfLoaded = true;
-    }
-    setHidden(pdfViewer, false);
-    if (viewPdfButton) {
-        viewPdfButton.textContent = 'Hide PDF';
-        viewPdfButton.setAttribute('aria-expanded', 'true');
-    }
-    pdfViewer.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    status.announce('PDF shown.');
 }
 
 function currentModeValue() {
@@ -668,7 +646,7 @@ async function solveProblemWithStream(problemText, signal) {
         onGuidance: (payload) => {
             captureRunId(payload);
             appendStatus(payload.text || 'Applying your guidance and continuing...');
-            setGuidanceStatus('Guidance received. Restarting from the current reasoning and draft...');
+            setGuidanceStatus('Guidance applied. Continuing from the current reasoning and draft...');
             loadingMessage.textContent = 'Applying your guidance and continuing...';
         },
         onContinuation: (payload) => {
@@ -693,6 +671,9 @@ function resetReasoningAndTechniques() {
 
 async function sendGuidance(event) {
     event?.preventDefault();
+    if (guidanceInFlight) {
+        return;
+    }
     const comment = guidanceInput?.value.trim() || '';
     if (!comment) {
         setGuidanceStatus('Enter a guidance comment first.', true);
@@ -708,9 +689,8 @@ async function sendGuidance(event) {
         return;
     }
 
-    if (guidanceSubmit) {
-        guidanceSubmit.disabled = true;
-    }
+    guidanceInFlight = true;
+    refreshGuidanceSubmit();
     setGuidanceStatus('Sending guidance...');
     try {
         const payload = new FormData();
@@ -730,18 +710,20 @@ async function sendGuidance(event) {
         if (!response.ok) {
             throw new Error(data.error || 'Could not send guidance. Please try again.');
         }
-        if (guidanceInput) {
+        if (guidanceInput && guidanceInput.value.trim() === comment) {
+            // Preserve edits made while the request was in flight.
             guidanceInput.value = '';
         }
+        updateGuidanceCount();
         const pending = data.pending ? ` (${data.pending} queued)` : '';
         setGuidanceStatus(`Guidance queued${pending}. It will be applied after the current chunk.`);
         appendStatus('Guidance sent to the solver.');
     } catch (error) {
         setGuidanceStatus(error.message || 'Could not send guidance. Please try again.', true);
+        guidanceInput?.focus();
     } finally {
-        if (solvingActive && guidanceSubmit) {
-            guidanceSubmit.disabled = false;
-        }
+        guidanceInFlight = false;
+        refreshGuidanceSubmit();
     }
 }
 
@@ -840,14 +822,14 @@ function downloadSolutionPdf() {
         return;
     }
     const useViewUrl = Boolean(solutionPdfViewUrl);
-    const url = solutionPdfViewUrl || pdfObjectUrl || URL.createObjectURL(solutionPdfBlob);
+    const url = solutionPdfViewUrl || URL.createObjectURL(solutionPdfBlob);
     const link = document.createElement('a');
     link.href = url;
     link.download = solutionPdfFilename;
     document.body.appendChild(link);
     link.click();
     link.remove();
-    if (!useViewUrl && !pdfObjectUrl) {
+    if (!useViewUrl) {
         window.setTimeout(() => URL.revokeObjectURL(url), 0);
     }
 }
@@ -1023,9 +1005,8 @@ async function handleSubmit(event) {
             currentSolutionLatex = partial;
             setHidden(resultPanel, false);
             setHidden(resultActions, false);
-            setHidden(pdfViewer, true);
+            pdfViewerController.reset();
             setHidden(viewPdfButton, true);
-            resetViewPdfButton();
             setHidden(resultDownloadPdf, true);
             setHidden(resultText, true);
             setHidden(solutionOutputPanel, false);
@@ -1062,9 +1043,16 @@ problemInput?.addEventListener('input', updateProblemCount);
 fileInput?.addEventListener('change', updateImagePreview);
 resultCopy?.addEventListener('click', copySolutionLatex);
 resultDownload?.addEventListener('click', downloadSolutionTex);
-viewPdfButton?.addEventListener('click', toggleSolutionPdf);
 resultDownloadPdf?.addEventListener('click', downloadSolutionPdf);
 guidanceForm?.addEventListener('submit', sendGuidance);
+guidanceInput?.addEventListener('input', updateGuidanceCount);
+guidanceForm?.addEventListener('keydown', (event) => {
+    // Ctrl+Enter (or Cmd+Enter) submits without adding a newline to the note.
+    if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
+        event.preventDefault();
+        sendGuidance(event);
+    }
+});
 
 cancelButton?.addEventListener('click', () => {
     cancelButton.disabled = true;
@@ -1083,3 +1071,4 @@ if (form) {
 setMode(currentModeValue());
 updateProblemCount();
 renderTechniques();
+updateGuidanceCount();

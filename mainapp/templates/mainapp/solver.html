@@ -178,13 +178,21 @@
                             name="comment"
                             rows="2"
                             maxlength="500"
+                            aria-describedby="solver-guidance-hint"
                             placeholder="e.g. Try substitution instead of factoring, or skip that long detour."
                         ></textarea>
                         <button
                             id="solver-guidance-submit"
                             type="submit"
                             class="generator-secondary guidance-submit"
+                            aria-describedby="solver-guidance-hint"
                         >Send guidance</button>
+                    </div>
+                    <div class="guidance-footer">
+                        <p id="solver-guidance-hint" class="guidance-hint">
+                            Queued and applied after the current chunk. Press Ctrl+Enter (or Cmd+Enter on Mac) to send.
+                        </p>
+                        <span id="solver-guidance-count" class="guidance-count">0 / 500</span>
                     </div>
                     <p id="solver-guidance-status" class="guidance-status" aria-live="polite">
                         Guidance is applied at the next step using the reasoning and draft so far.
@@ -222,7 +230,6 @@
                     </div>
                 </div>
                 <pre id="result-text"></pre>
-                <iframe id="feature-pdf-viewer" class="pdf-viewer feature-pdf-viewer hidden" title="Solved PDF output"></iframe>
             </div>
         </div>
     </div>
@@ -238,12 +245,16 @@
             id="solver-view-pdf"
             type="button"
             class="belowbuttons hidden"
-            aria-controls="feature-pdf-viewer"
+            aria-controls="pdf-viewer-dialog"
+            aria-haspopup="dialog"
             aria-expanded="false"
         >View PDF</button>
     </div>
+
+    {% include "mainapp/partials/pdf_viewer.html" with iframe_id="feature-pdf-viewer" iframe_title="Solved PDF output" default_title="Solution PDF" %}
 {% endblock %}
 
 {% block page_scripts %}
+    <script src="{% static 'mainapp/js/pdf-viewer.js' %}"></script>
     <script src="{% static 'mainapp/js/solver.js' %}"></script>
 {% endblock %}

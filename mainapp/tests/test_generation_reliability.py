@@ -212,6 +212,36 @@ class GenerationRunTests(SimpleTestCase):
             events = list(run.events())
         return run, events, provider
 
+    def progress_events(self, options):
+        with patch(
+            "utility_scripts.llm.generation.PROGRESS_INTERVAL_SECONDS",
+            0,
+        ):
+            _, events = self.run_with(
+                [[TextDelta("answer\n\n%% MATHLLM-END"), Completed("stop")]],
+                options=options,
+            )
+        return [event.payload for event in events if event.type == "progress"]
+
+    def test_progress_omits_budget_when_generation_is_unlimited(self):
+        for limit in (0, -1, None):
+            with self.subTest(limit=limit):
+                progress = self.progress_events(
+                    {"num_predict": limit, "num_ctx": 4096}
+                )
+                self.assertTrue(progress)
+                for event in progress:
+                    self.assertNotIn("limit", event)
+                    self.assertNotIn("tokens", event)
+
+    def test_progress_includes_budget_when_generation_is_capped(self):
+        progress = self.progress_events(
+            {"num_predict": 128, "num_ctx": 4096}
+        )
+        self.assertTrue(progress)
+        self.assertEqual(progress[0]["limit"], 128)
+        self.assertIn("tokens", progress[0])
+
     @override_settings(OLLAMA_GENERATION_DEADLINE_SECONDS=1)
     def test_generation_deadline_aborts_when_configured(self):
         ticks = iter(float(value) for value in range(0, 1000, 10))

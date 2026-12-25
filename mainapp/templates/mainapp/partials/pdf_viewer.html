@@ -1,0 +1,69 @@
+{% comment %}
+Shared floating PDF viewer used by the Solver and Generator pages.
+Rendered outside the feature card so the native dialog opens in the browser's
+top layer without inheriting page transforms or card overflow.
+{% endcomment %}
+<dialog
+    id="pdf-viewer-dialog"
+    class="pdf-modal"
+    aria-labelledby="pdf-viewer-title"
+    data-pdf-modal
+    data-default-title="{{ default_title|default:'PDF' }}"
+>
+    <div class="pdf-modal-panel">
+        <header class="pdf-modal-header">
+            <div class="pdf-modal-heading">
+                <span class="pdf-modal-badge" aria-hidden="true">PDF</span>
+                <div class="pdf-modal-heading-text">
+                    <h2 id="pdf-viewer-title" class="pdf-modal-title">{{ default_title|default:"PDF" }}</h2>
+                    <p id="pdf-viewer-filename" class="pdf-modal-filename" hidden></p>
+                </div>
+            </div>
+            <div class="pdf-modal-actions">
+                <a
+                    id="pdf-viewer-open-link"
+                    class="pdf-modal-action"
+                    href="#"
+                    target="_blank"
+                    rel="noopener"
+                    hidden
+                >Open in new tab</a>
+                <button
+                    id="pdf-viewer-download"
+                    type="button"
+                    class="pdf-modal-action"
+                    hidden
+                >Download PDF</button>
+                <button
+                    id="pdf-viewer-close"
+                    type="button"
+                    class="pdf-modal-close"
+                    aria-label="Close PDF viewer"
+                    title="Close PDF viewer"
+                >
+                    <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                        <path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+                    </svg>
+                </button>
+            </div>
+        </header>
+        <div class="pdf-modal-body">
+            <div
+                id="pdf-viewer-loading"
+                class="pdf-modal-loading"
+                role="status"
+                aria-live="polite"
+                hidden
+            >
+                <span class="spinner pdf-modal-spinner" aria-hidden="true"></span>
+                <p class="pdf-modal-loading-title">Loading PDF...</p>
+                <p class="pdf-modal-loading-hint">If the document does not appear, use Open in new tab.</p>
+            </div>
+            <iframe
+                id="{{ iframe_id }}"
+                class="pdf-viewer"
+                title="{{ iframe_title|default:'PDF document' }}"
+            ></iframe>
+        </div>
+    </div>
+</dialog>

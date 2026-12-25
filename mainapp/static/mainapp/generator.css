@@ -382,10 +382,6 @@
   word-break: break-word;
 }
 
-#generator-pdf-viewer {
-  margin-top: 16px;
-}
-
 @media (max-width: 640px) {
   .generator-row {
     grid-template-columns: 1fr;

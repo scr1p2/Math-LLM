@@ -37,7 +37,7 @@
             const mark = payload.tokens_estimated ? '~' : '';
             parts.push(`${mark}${payload.tokens} tokens`);
         }
-        if (payload.limit) {
+        if (Number(payload.limit) > 0) {
             parts.push(`limit ${payload.limit}`);
         }
         if (payload.attempt && payload.attempt > 1) {

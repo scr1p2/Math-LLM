@@ -180,7 +180,6 @@
                     </div>
                 </div>
                 <pre id="result-text"></pre>
-                <iframe id="generator-pdf-viewer" class="pdf-viewer feature-pdf-viewer hidden" title="Generated problems PDF"></iframe>
             </div>
         </div>
     </div>
@@ -194,12 +193,16 @@
             id="generator-view-pdf"
             type="button"
             class="belowbuttons hidden"
-            aria-controls="generator-pdf-viewer"
+            aria-controls="pdf-viewer-dialog"
+            aria-haspopup="dialog"
             aria-expanded="false"
         >View PDF</button>
     </div>
+
+    {% include "mainapp/partials/pdf_viewer.html" with iframe_id="generator-pdf-viewer" iframe_title="Generated problems PDF" default_title="Generated problem set PDF" %}
 {% endblock %}
 
 {% block page_scripts %}
+    <script src="{% static 'mainapp/js/pdf-viewer.js' %}"></script>
     <script src="{% static 'mainapp/js/generator.js' %}"></script>
 {% endblock %}

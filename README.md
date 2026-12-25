@@ -124,6 +124,8 @@ LaTeX solution and tracks the techniques it reports trying. Reaching
 from the prior reasoning, draft, and any live user guidance instead of
 starting over. Missing final `done` events and missing prompt sentinels are
 still detected, and the UI refuses to render a PDF from partial mathematics.
+Set a role's `OLLAMA_*_NUM_PREDICT` to `-1` (or `0`) for unlimited output;
+unlimited runs omit token budget/usage metrics from the live status log.
 A lightweight `GET` or `HEAD` request to `/health` returns
 `{"status": "ok"}` without touching the database or Ollama.
 

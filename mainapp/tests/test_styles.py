@@ -128,10 +128,30 @@ class SharedTemplateTests(SimpleTestCase):
             'id="solver-guidance-form"',
             'id="solver-guidance-input"',
             'id="solver-guidance-submit"',
+            'id="solver-guidance-hint"',
+            'id="solver-guidance-count"',
             'data-guidance-url="/solver/guidance/"',
         ):
             with self.subTest(marker=marker):
                 self.assertContains(response, marker)
+
+        for marker in (
+            "Ctrl+Enter",
+            "guidanceInFlight",
+            "Sending...",
+            "updateGuidanceCount",
+            "refreshGuidanceSubmit",
+        ):
+            with self.subTest(script_marker=marker):
+                self.assertIn(marker, solver_js)
+
+        for marker in (
+            ".guidance-footer",
+            ".guidance-hint",
+            ".guidance-count.is-near-limit",
+        ):
+            with self.subTest(css_marker=marker):
+                self.assertIn(marker, features_css)
 
         for function_name in (
             "onReasoning",
@@ -215,20 +235,68 @@ class SharedTemplateTests(SimpleTestCase):
             homepage_content,
         )
 
-    def test_solver_and_generator_pdf_viewers_wait_for_the_view_button(self):
+    def test_solver_and_generator_pdf_viewers_use_shared_floating_dialog(self):
         project_root = Path(__file__).resolve().parent.parent.parent
-        for path, button_id, iframe_id, script_name in (
-            ("/solver/", "solver-view-pdf", "feature-pdf-viewer", "solver.js"),
-            ("/generator/", "generator-view-pdf", "generator-pdf-viewer", "generator.js"),
-        ):
+        pages = (
+            ("/solver/", "solver-view-pdf", "feature-pdf-viewer", "solver.js", "Solution PDF"),
+            (
+                "/generator/",
+                "generator-view-pdf",
+                "generator-pdf-viewer",
+                "generator.js",
+                "Generated problem set PDF",
+            ),
+        )
+        viewer_js = (
+            project_root
+            / "mainapp"
+            / "static"
+            / "mainapp"
+            / "js"
+            / "pdf-viewer.js"
+        ).read_text(encoding="utf-8")
+        pages_css = (
+            project_root
+            / "mainapp"
+            / "static"
+            / "mainapp"
+            / "pages.css"
+        ).read_text(encoding="utf-8")
+        generator_css = (
+            project_root
+            / "mainapp"
+            / "static"
+            / "mainapp"
+            / "generator.css"
+        ).read_text(encoding="utf-8")
+
+        for path, button_id, iframe_id, script_name, default_title in pages:
             with self.subTest(path=path):
                 content = self.client.get(path).content.decode()
                 self.assertIn(f'id="{button_id}"', content)
-                self.assertIn(f'aria-controls="{iframe_id}"', content)
+                self.assertIn('aria-controls="pdf-viewer-dialog"', content)
+                self.assertIn('aria-haspopup="dialog"', content)
+                self.assertIn('aria-expanded="false"', content)
+                self.assertIn('id="pdf-viewer-dialog"', content)
+                self.assertIn('class="pdf-modal"', content)
+                self.assertIn(f'id="{iframe_id}"', content)
+                self.assertIn('class="pdf-viewer"', content)
+                self.assertNotIn(f'id="{iframe_id}" class="pdf-viewer hidden"', content)
+                self.assertIn(f'data-default-title="{default_title}"', content)
+                self.assertEqual(content.count('<iframe'), 1)
                 self.assertIn(
-                    f'id="{iframe_id}" class="pdf-viewer feature-pdf-viewer hidden"',
+                    'src="/static/mainapp/js/pdf-viewer.js"',
                     content,
                 )
+                self.assertIn(
+                    f'src="/static/mainapp/js/{script_name}"',
+                    content,
+                )
+                self.assertLess(
+                    content.index('js/pdf-viewer.js'),
+                    content.index(f'js/{script_name}'),
+                )
+
                 script = (
                     project_root
                     / "mainapp"
@@ -237,11 +305,36 @@ class SharedTemplateTests(SimpleTestCase):
                     / "js"
                     / script_name
                 ).read_text(encoding="utf-8")
-                self.assertIn(
-                    f"getElementById('{button_id}')",
-                    script,
-                )
-                self.assertIn("scrollIntoView", script)
+                self.assertIn(f"getElementById('{button_id}')", script)
+                self.assertIn("window.mathLlmPdfViewer.create", script)
+                self.assertIn("pdfViewerController.setPdf", script)
+                self.assertNotIn("scrollIntoView", script)
+                self.assertNotIn("toggleSolutionPdf", script)
+                self.assertNotIn("toggleGeneratedPdf", script)
+
+        for script_marker in (
+            "window.mathLlmPdfViewer",
+            "showModal",
+            "addEventListener('close'",
+            "addEventListener('cancel'",
+            "aria-expanded",
+            "URL.revokeObjectURL",
+        ):
+            with self.subTest(script_marker=script_marker):
+                self.assertIn(script_marker, viewer_js)
+
+        for css_marker in (
+            ".pdf-modal {",
+            ".pdf-modal::backdrop",
+            ".pdf-modal-panel",
+            ".pdf-modal-loading",
+            "@media (max-width: 640px)",
+            "html.pdf-viewer-open",
+        ):
+            with self.subTest(css_marker=css_marker):
+                self.assertIn(css_marker, pages_css)
+
+        self.assertNotIn("#generator-pdf-viewer", generator_css)
 
     def test_generator_page_has_filtering_selection_and_result_controls(self):
         response = self.client.get("/generator/")

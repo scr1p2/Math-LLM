@@ -44,6 +44,19 @@ class RoleConfig:
         return int(value) if isinstance(value, (int, float)) else None
 
 
+DEEP_REASONING_NUM_CTX = 65536
+
+
+def options_with_deep_reasoning(
+    role: RoleConfig,
+    deep_reasoning: bool,
+) -> dict[str, Any]:
+    options = dict(role.options)
+    if deep_reasoning:
+        options["num_ctx"] = DEEP_REASONING_NUM_CTX
+    return options
+
+
 def _max_attempts() -> int:
     return max(1, int(getattr(settings, "OLLAMA_GENERATION_MAX_ATTEMPTS", 2)))
 

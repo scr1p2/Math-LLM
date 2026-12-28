@@ -26,6 +26,23 @@
         })();
     </script>
 
+    <header class="app-nav">
+        <a class="app-brand" href="{% url 'homepage' %}">MathLLM</a>
+        <nav class="app-nav-links" aria-label="Account">
+            {% if user.is_authenticated %}
+                <a href="{% url 'history' %}">History</a>
+                <span class="app-user">{{ user.username }}</span>
+                <form method="post" action="{% url 'logout' %}" class="app-logout-form">
+                    {% csrf_token %}
+                    <button type="submit">Log out</button>
+                </form>
+            {% else %}
+                <a href="{% url 'login' %}">Log in</a>
+                <a href="{% url 'signup' %}">Sign up</a>
+            {% endif %}
+        </nav>
+    </header>
+
     {% block page_content %}{% endblock %}
 
     <script src="{% static 'mainapp/js/theme-switcher.js' %}"></script>

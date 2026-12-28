@@ -2,7 +2,22 @@
 
 ### An AI-powered mathematics assistant built with Django to help users generate, solve, and explore math problems with the support of AI agents.
 
-![Homepage screenshot](docs/images/homepage.png)
+## Screenshots
+
+| Homepage | Graphing Calculator |
+| --- | --- |
+| ![Homepage with quick links to the Solver, Generator, and Graphing Calculator](docs/images/homepage.png) | ![Graphing Calculator plotting saved trigonometric and linear equations](docs/images/graphing-calculator.png) |
+| **Homepage** — Quick access to every workspace. | **Graphing Calculator** — Live plotting with adjustable parameters, legend, and value table. |
+
+| Solver | Problem Generator |
+| --- | --- |
+| ![Solver workspace with typed and image input modes](docs/images/solver.png) | ![Problem Generator with style, difficulty, and concept controls](docs/images/generator.png) |
+| **Solver** — Typed or image-based problem input with guided solving options. | **Problem Generator** — Choose style, difficulty, and concepts for a practice set. |
+
+| History | Saved Graph |
+| --- | --- |
+| ![History page listing saved solver, generator, and graph sessions](docs/images/history.png) | ![Saved graph detail page with rendered preview and graph settings](docs/images/history-graph.png) |
+| **History** — Saved sessions with filters, resume, and delete actions. | **Saved Graph** — Stored equations, parameters, and view settings with an inline preview. |
 
 ## Overview
 
@@ -31,6 +46,7 @@ This project is ideal for:
 - Multiple app pages for different learning workflows
 - Clean, responsive web design with shared dark and light themes
 - Django-based backend architecture
+- Configurable database backend (SQLite or PostgreSQL) for app, account, and session data
 - Custom prompts for math-related tasks
 
 ## Local development
@@ -75,6 +91,68 @@ powershell -ExecutionPolicy Bypass -File .\dev.ps1
 ```
 
 Never commit `.env`; only `.env.example` is tracked.
+
+## Database
+
+By default MathLLM stores everything — solver/generator/history data and
+account/login data — in a single SQLite database at `db.sqlite3`. To use
+PostgreSQL instead, set `DB_ENGINE=postgresql` in `.env`. The selected database
+holds accounts, sessions, and all app data. This is a deployment-level setting;
+individual users do not choose the database.
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `DB_ENGINE` | `sqlite3` | Backend to use: `sqlite3` or `postgresql`. |
+| `DB_NAME` | `db.sqlite3` (SQLite); required for PostgreSQL | SQLite file path (relative to the project root or absolute) or PostgreSQL database name. |
+| `DB_USER` | empty | PostgreSQL user. |
+| `DB_PASSWORD` | empty | PostgreSQL password. |
+| `DB_HOST` | `localhost` | PostgreSQL host. |
+| `DB_PORT` | `5432` | PostgreSQL port. |
+| `DB_CONN_MAX_AGE` | `0` | Persistent connection age in seconds (PostgreSQL). |
+
+For a custom SQLite file, set `DB_NAME` to a path relative to the project root
+or an absolute path; leave it unset for the default `db.sqlite3`.
+
+### PostgreSQL
+
+1. Create a database and role, for example with `psql`:
+
+   ```sql
+   CREATE ROLE mathllm LOGIN PASSWORD 'choose-a-strong-password';
+   CREATE DATABASE mathllm OWNER mathllm;
+   ```
+
+2. Add the connection settings to `.env`:
+
+   ```dotenv
+   DB_ENGINE=postgresql
+   DB_NAME=mathllm
+   DB_USER=mathllm
+   DB_PASSWORD=choose-a-strong-password
+   DB_HOST=localhost
+   DB_PORT=5432
+   ```
+
+3. Apply migrations. Django creates the auth, session, admin, and app tables in
+   the selected database:
+
+   ```powershell
+   .\dev.ps1 migrate
+   ```
+
+4. Restart the server. SQLite needs no additional setup; PostgreSQL also gets
+   the `psycopg` driver automatically from the project dependencies.
+
+### Moving existing data
+
+Changing `DB_ENGINE` does not copy the existing SQLite database. Accounts and
+history are not migrated automatically. For a small deployment, back up
+`db.sqlite3`, start with PostgreSQL, run migrations, then recreate accounts and
+re-save history. To transfer existing records, use Django's
+`dumpdata`/`loaddata` as a starting point, making sure content types and
+permissions are present on both sides, then verify logins and history. Test the
+transfer before relying on it. SQLite is fine for local development and
+low-traffic use; PostgreSQL is a better fit for concurrent production use.
 
 ## Local Ollama setup
 
@@ -126,6 +204,28 @@ starting over. Missing final `done` events and missing prompt sentinels are
 still detected, and the UI refuses to render a PDF from partial mathematics.
 Set a role's `OLLAMA_*_NUM_PREDICT` to `-1` (or `0`) for unlimited output;
 unlimited runs omit token budget/usage metrics from the live status log.
+
+### Unlimited output and context limits
+
+The solver and generator default to literal unlimited output
+(`OLLAMA_TEXT_NUM_PREDICT=-1`, `OLLAMA_GENERATOR_NUM_PREDICT=-1`) with a
+32768-token context (`OLLAMA_TEXT_NUM_CTX`, `OLLAMA_GENERATOR_NUM_CTX`).
+Ollama still treats `num_ctx` as the hard ceiling for prompt + reasoning +
+answer. For deeper reasoning, raise both contexts to 65536 when VRAM allows:
+
+```dotenv
+OLLAMA_TEXT_NUM_CTX=65536
+OLLAMA_GENERATOR_NUM_CTX=65536
+```
+
+The validator and vision roles keep their existing caps; do not set them to
+`-1`. Unlimited generation has no total wall-clock cap, so use the cancel
+control and optionally set `OLLAMA_GENERATION_DEADLINE_SECONDS` for shared or
+CI use. If a response reaches the context limit, the app resumes from the prior
+reasoning and draft; repeated continuations are fragile, so size the context
+for the full answer when possible. To revert, set the prediction values back to
+8192 (or 16384) and restart.
+
 A lightweight `GET` or `HEAD` request to `/health` returns
 `{"status": "ok"}` without touching the database or Ollama.
 

@@ -60,6 +60,15 @@ from mainapp.forms import (
     SolverRequestForm,
     first_solver_error,
 )
+from mainapp.history_views import (
+    history_clear,
+    history_delete,
+    history_detail,
+    history_list,
+    history_pdf,
+    history_resume,
+    history_restore,
+)
 
 logger = logging.getLogger(__name__)
 STREAM_PROGRESS_INTERVAL_SECONDS = 5
@@ -619,6 +628,10 @@ async def solver(request):
     if request.method != "POST":
         if request.method == "GET":
             logger.info("page.solver.render method=GET")
+            # Resolve the session user through the async auth API before
+            # rendering; the base template accesses request.user, and a lazy
+            # lookup here would raise SynchronousOnlyOperation in an async view.
+            request.user = await request.auser()
             return render(
                 request,
                 "mainapp/solver.html",
@@ -691,6 +704,7 @@ async def solver(request):
                     techniques=techniques,
                     additional_technique=additional_technique,
                     source=source,
+                    deep_reasoning=data.get("deep_reasoning", False),
                     cancellation_event=cancellation_event,
                     run_controller=controller,
                 ),

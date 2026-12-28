@@ -1,0 +1,168 @@
+{% extends "mainapp/base.html" %}
+{% load static %}
+
+{% block title %}History{% endblock %}
+
+{% block page_styles %}
+    <link rel="stylesheet" type="text/css" href="{% static 'mainapp/history.css' %}">
+{% endblock %}
+
+{% block page_content %}
+<main class="history-page">
+    <header class="history-header">
+        <div class="history-header-copy">
+            <h1>History</h1>
+            <p>Saved solver, generator, and graphing sessions for your account.</p>
+        </div>
+        <div class="history-header-actions">
+            {% include "mainapp/partials/theme_switcher.html" %}
+            <a class="history-button primary" href="{% url 'homepage' %}">Back to MathLLM</a>
+        </div>
+    </header>
+
+    {% if messages %}
+        <div class="messages" role="status" aria-live="polite">
+            {% for message in messages %}
+                <div class="message">{{ message }}</div>
+            {% endfor %}
+        </div>
+    {% endif %}
+
+    <div class="history-toolbar">
+        <form method="get" class="history-filter-form" aria-label="Filter history">
+            <div class="history-filter-field">
+                <label for="history-kind">Type</label>
+                <div class="select-control solver-select">
+                    <select id="history-kind" name="kind">
+                        <option value="">All types</option>
+                        {% for value, label in kind_choices %}
+                            <option value="{{ value }}"{% if kind == value %} selected{% endif %}>{{ label }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+            </div>
+            <div class="history-filter-field">
+                <label for="history-status">Status</label>
+                <div class="select-control solver-select">
+                    <select id="history-status" name="status">
+                        <option value="">All statuses</option>
+                        {% for value, label in status_choices %}
+                            <option value="{{ value }}"{% if status == value %} selected{% endif %}>{{ label }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+            </div>
+            <div class="history-toolbar-actions">
+                <button type="submit" class="history-button primary">Filter</button>
+                {% if kind or status %}
+                    <a class="history-button" href="{% url 'history' %}">Clear filters</a>
+                {% endif %}
+            </div>
+        </form>
+        {% if has_any_entries %}
+            <form
+                method="post"
+                action="{% url 'history_clear' %}"
+                class="history-clear-form"
+                data-confirm="Delete all saved history entries? This cannot be undone."
+            >
+                {% csrf_token %}
+                <button type="submit" class="history-button danger">Delete all</button>
+            </form>
+        {% endif %}
+    </div>
+
+    {% if entries %}
+        <div class="history-summary" role="status" aria-live="polite">
+            <span>{{ total }} saved item{{ total|pluralize }}{% if kind or status %} matching this filter{% endif %}</span>
+            {% if kind or status %}
+                <span class="history-summary-filter">
+                    Filtered by{% if kind %} type{% endif %}{% if kind and status %} and{% endif %}{% if status %} status{% endif %}
+                </span>
+            {% endif %}
+        </div>
+
+        <div class="history-list" aria-label="Saved history">
+            {% for entry, progress, kind_label, title in items %}
+                <article class="history-item">
+                    <div class="history-item-main">
+                        <div class="history-item-top">
+                            <span class="history-kind-badge history-kind-{{ entry.kind }}">{{ kind_label }}</span>
+                            <h2>
+                                <a class="history-item-title-link" href="{% url 'history_detail' entry.pk %}">{{ title }}</a>
+                            </h2>
+                        </div>
+                        <div class="history-item-meta">
+                            <span class="history-status-pill" data-status="{{ entry.status }}">{{ entry.get_status_display }}</span>
+                            {% if progress %}
+                                <span class="history-progress">{{ progress }}</span>
+                            {% endif %}
+                            <span class="history-date">
+                                Created <time datetime="{{ entry.created_at|date:'c' }}">{{ entry.created_at|date:"M j, Y · H:i" }}</time>
+                            </span>
+                            {% if entry.last_saved_at and entry.last_saved_at != entry.created_at %}
+                                <span class="history-date">
+                                    Last saved <time datetime="{{ entry.last_saved_at|date:'c' }}">{{ entry.last_saved_at|date:"M j, Y · H:i" }}</time>
+                                </span>
+                            {% endif %}
+                        </div>
+                    </div>
+                    <div class="history-item-actions">
+                        <a class="history-button" href="{% url 'history_detail' entry.pk %}">Open</a>
+                        {% if entry.status == 'in_progress' %}
+                            <a class="history-button primary" href="{% url 'history_resume' entry.pk %}">Resume</a>
+                        {% endif %}
+                        <form
+                            method="post"
+                            action="{% url 'history_delete' entry.pk %}"
+                            class="history-item-delete"
+                            data-confirm="Delete “{{ title }}”? This cannot be undone."
+                        >
+                            {% csrf_token %}
+                            <button type="submit" class="history-button danger">Delete</button>
+                        </form>
+                    </div>
+                </article>
+            {% endfor %}
+        </div>
+
+        {% if total_pages > 1 %}
+            <nav class="history-pagination" aria-label="History pagination">
+                {% if page > 1 %}
+                    <a class="history-page-link" href="?{% if kind %}kind={{ kind|urlencode }}&{% endif %}{% if status %}status={{ status|urlencode }}&{% endif %}page={{ page|add:-1 }}" aria-label="Previous page">← Previous</a>
+                {% else %}
+                    <span class="history-page-link is-disabled" aria-disabled="true">← Previous</span>
+                {% endif %}
+                <span class="history-page-current">Page {{ page }} of {{ total_pages }}</span>
+                {% if page < total_pages %}
+                    <a class="history-page-link" href="?{% if kind %}kind={{ kind|urlencode }}&{% endif %}{% if status %}status={{ status|urlencode }}&{% endif %}page={{ page|add:1 }}" aria-label="Next page">Next →</a>
+                {% else %}
+                    <span class="history-page-link is-disabled" aria-disabled="true">Next →</span>
+                {% endif %}
+            </nav>
+        {% endif %}
+    {% else %}
+        <div class="history-empty">
+            {% if has_any_entries %}
+                <h2>No entries match this filter</h2>
+                <p>Try a different type or status, or clear the filters to see everything.</p>
+                <div class="history-empty-actions">
+                    <a class="history-button" href="{% url 'history' %}">Clear filters</a>
+                </div>
+            {% else %}
+                <h2>No saved history yet</h2>
+                <p>Use the Solver, Generator, or Graphing Calculator, then choose Save to history.</p>
+                <div class="history-empty-actions">
+                    <a class="history-button" href="{% url 'solver' %}">Open Solver</a>
+                    <a class="history-button" href="{% url 'generator' %}">Open Generator</a>
+                    <a class="history-button" href="{% url 'graph' %}">Open Graphing Calculator</a>
+                </div>
+            {% endif %}
+        </div>
+    {% endif %}
+</main>
+{% endblock %}
+
+{% block page_scripts %}
+    <script src="{% static 'mainapp/js/history.js' %}"></script>
+{% endblock %}

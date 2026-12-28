@@ -5,7 +5,8 @@
 
 /* Give the two primary navigation actions consistent size, spacing, and focus states. */
 .solverbutton,
-.generatorbutton {
+.generatorbutton,
+.graphbutton {
   background-color: var(--panel);
   color: var(--ink);
   backdrop-filter: blur(12px);
@@ -36,9 +37,15 @@
   color: var(--generator);
 }
 
+.graphbutton {
+  border-color: var(--graph-border);
+  color: var(--graph);
+}
+
 /* Lift primary actions on hover and provide pressed and keyboard-focus feedback. */
 .solverbutton:hover,
-.generatorbutton:hover {
+.generatorbutton:hover,
+.graphbutton:hover {
   transform: translateY(-4px);
   box-shadow: 0 20px 38px rgba(0, 0, 0, 0.3);
 }
@@ -51,14 +58,20 @@
   background-color: rgba(226, 166, 111, 0.12);
 }
 
+.graphbutton:hover {
+  background-color: var(--graph-soft);
+}
+
 .solverbutton:focus-visible,
-.generatorbutton:focus-visible {
+.generatorbutton:focus-visible,
+.graphbutton:focus-visible {
   outline: 3px solid var(--ink);
   outline-offset: 4px;
 }
 
 .solverbutton:active,
-.generatorbutton:active {
+.generatorbutton:active,
+.graphbutton:active {
   transform: translateY(-1px);
   box-shadow: 0 8px 16px rgba(0, 0, 0, 0.2);
 }

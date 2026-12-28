@@ -15,7 +15,8 @@ from utility_scripts.events import event_to_payload
 from utility_scripts.generation_store import stash_generation
 from utility_scripts.generator import GeneratorRequest, generate_events
 from utility_scripts.llm.control import RunController
-from utility_scripts.llm.generation import GenerationRun
+from utility_scripts.llm.generation import GenerationRun, _retry_options
+from utility_scripts.llm.roles import role_config
 from utility_scripts.llm.providers.base import ChatRequest
 from utility_scripts.llm.providers.ollama import OllamaProvider, _normalize_stream
 from utility_scripts.llm.types import (
@@ -690,6 +691,37 @@ class BudgetCheckTests(SimpleTestCase):
         self.assertFalse(
             [message for message in messages if message.id == "mainapp.W001"]
         )
+
+    def test_unlimited_budget_is_not_flagged(self):
+        with override_settings(
+            OLLAMA_TEXT_MODEL="deepseek-r1:8b",
+            OLLAMA_TEXT_OPTIONS={"num_predict": -1, "num_ctx": 32768},
+            OLLAMA_GENERATOR_MODEL="deepseek-r1:8b",
+            OLLAMA_GENERATOR_OPTIONS={"num_predict": -1, "num_ctx": 32768},
+            OLLAMA_VALIDATOR_OPTIONS={"num_predict": 512, "num_ctx": 8192},
+        ):
+            messages = generation_budget_check(None)
+
+        self.assertEqual(messages, [])
+
+    def test_retry_options_keeps_unlimited_cap(self):
+        updated = _retry_options(
+            {"num_predict": -1, "num_ctx": 32768},
+            2,
+        )
+
+        self.assertEqual(updated["num_predict"], -1)
+        self.assertEqual(updated["num_ctx"], 32768)
+
+    def test_unlimited_role_config_is_passed_through(self):
+        with override_settings(
+            OLLAMA_TEXT_MODEL="deepseek-r1:8b",
+            OLLAMA_TEXT_OPTIONS={"num_predict": -1, "num_ctx": 32768},
+        ):
+            role = role_config("solver")
+
+        self.assertEqual(role.num_predict, -1)
+        self.assertEqual(role.options["num_ctx"], 32768)
 
     def test_output_budget_larger_than_context_still_warns(self):
         with override_settings(

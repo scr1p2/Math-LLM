@@ -1,0 +1,42 @@
+{% extends "mainapp/base.html" %}
+{% load static %}
+
+{% block title %}Log in{% endblock %}
+
+{% block page_styles %}
+    <link rel="stylesheet" type="text/css" href="{% static 'mainapp/auth.css' %}">
+{% endblock %}
+
+{% block page_content %}
+<main class="auth-page">
+    <section class="auth-card">
+        <div class="auth-heading">
+            <p class="auth-kicker">MathLLM</p>
+            <h1>Log in</h1>
+            <p class="auth-copy">
+                Log in to save your work and return to it later. You can still use the tools without an account.
+            </p>
+        </div>
+
+        <form method="post" action="{% url 'login' %}" class="auth-form">
+            {% csrf_token %}
+            <input type="hidden" name="next" value="{{ next }}">
+            {% if form.non_field_errors %}
+                <div class="auth-error" role="alert">{{ form.non_field_errors }}</div>
+            {% endif %}
+
+            <label for="{{ form.username.id_for_label }}">Username</label>
+            {{ form.username }}
+            {% if form.username.errors %}<p class="auth-field-error">{{ form.username.errors }}</p>{% endif %}
+
+            <label for="{{ form.password.id_for_label }}">Password</label>
+            {{ form.password }}
+            {% if form.password.errors %}<p class="auth-field-error">{{ form.password.errors }}</p>{% endif %}
+
+            <button type="submit" class="primary-button">Log in</button>
+        </form>
+
+        <p class="auth-switch">New to MathLLM? <a href="{% url 'signup' %}">Create an account</a>.</p>
+    </section>
+</main>
+{% endblock %}

@@ -1,0 +1,124 @@
+{% extends "mainapp/base.html" %}
+{% load static %}
+
+{% block title %}Graphing Calculator{% endblock %}
+
+{% block page_styles %}
+    <link rel="stylesheet" type="text/css" href="{% static 'mainapp/pages.css' %}">
+    <link rel="stylesheet" type="text/css" href="{% static 'mainapp/graph.css' %}">
+    <link rel="stylesheet" type="text/css" href="{% static 'mainapp/save-toolbar.css' %}">
+{% endblock %}
+
+{% block page_content %}
+<main class="graph-page">
+    <header class="graph-header">
+        <div class="graph-header-copy">
+            <h1>Graphing Calculator</h1>
+            <p>Enter one or more y = expressions, adjust the parameter, and save the graph to your history.</p>
+        </div>
+        <div class="graph-header-actions">
+            {% include "mainapp/partials/theme_switcher.html" %}
+            <a class="history-button primary" href="{% url 'history' %}">History</a>
+        </div>
+    </header>
+
+    <div class="graph-layout">
+        <aside class="graph-controls">
+            <h2>Equations</h2>
+            <label for="graph-expressions">One equation per line (y = ...)</label>
+            <textarea id="graph-expressions" rows="7" spellcheck="false">y = x^2 + a</textarea>
+            <p id="graph-error" class="graph-error" role="alert" hidden></p>
+
+            <h2>Parameter</h2>
+            <div class="graph-parameter-grid">
+                <label>Name <input id="graph-param-name" type="text" value="a" maxlength="40" autocomplete="off" spellcheck="false"></label>
+                <label>Min <input id="graph-param-min" type="number" step="any" value="-5"></label>
+                <label>Max <input id="graph-param-max" type="number" step="any" value="5"></label>
+                <label>Value <input id="graph-param-value" type="number" step="any" value="0"></label>
+            </div>
+
+            <h2>View</h2>
+            <div class="graph-range-grid">
+                <label>x min <input id="graph-xmin" type="number" step="any" value="-10"></label>
+                <label>x max <input id="graph-xmax" type="number" step="any" value="10"></label>
+                <label>y min <input id="graph-ymin" type="number" step="any" value="-5"></label>
+                <label>y max <input id="graph-ymax" type="number" step="any" value="5"></label>
+            </div>
+
+            <div class="graph-actions">
+                <button id="graph-plot" type="button" class="primary-button">Plot</button>
+                <button id="graph-reset" type="button" class="secondary-button">Reset view</button>
+                <button id="graph-play" type="button" class="secondary-button">Animate</button>
+            </div>
+
+            <details class="graph-help" open>
+                <summary>How animation works</summary>
+                <ul>
+                    <li>
+                        Animate sweeps the parameter named above between Min and
+                        Max and back. Pause stops; Animate resumes from the
+                        current value. The Value box shows the current
+                        parameter.
+                    </li>
+                    <li>
+                        The parameter must appear in your equations. The default
+                        <code>y = x^2 + a</code> uses it; if your equation does
+                        not contain <code>a</code>, the graph will not change.
+                        Example: <code>y = a*x^2 - 4</code>.
+                    </li>
+                    <li>
+                        Speed is automatic and fixed; there is no speed slider
+                        in this build.
+                    </li>
+                    <li>
+                        Reset view changes the axes only, not the parameter. To
+                        set a specific value, pause first, then type it in
+                        Value; while playing, the next frame overrides it.
+                    </li>
+                </ul>
+            </details>
+
+            <div id="graph-status" class="graph-status" role="status" aria-live="polite">Ready.</div>
+        </aside>
+
+        <section class="graph-stage">
+            <canvas id="graph-canvas" aria-label="Graphing canvas"></canvas>
+            <div id="graph-trace" class="graph-trace" hidden></div>
+            <div id="graph-legend" class="graph-legend"></div>
+            <div class="graph-table-wrap">
+                <table id="graph-table" class="graph-table" aria-label="Table of values">
+                    <thead></thead>
+                    <tbody></tbody>
+                </table>
+            </div>
+        </section>
+    </div>
+
+    <div
+        id="graph-save-toolbar"
+        class="fixed-save-toolbar hidden"
+        data-anonymous="{{ user.is_authenticated|yesno:'false,true' }}"
+    >
+        <button
+            id="graph-save"
+            type="button"
+            class="belowbuttons"
+            title="{% if user.is_authenticated %}Save this graph to your history.{% else %}Sign in or create an account to save this graph.{% endif %}"
+            {% if not user.is_authenticated %}aria-describedby="graph-save-help"{% endif %}
+        >Save graph</button>
+        {% if not user.is_authenticated %}
+            <span id="graph-save-help" class="visually-hidden">Sign in or create an account to save this graph.</span>
+        {% endif %}
+    </div>
+</main>
+
+    <div class="lower-left">
+        <button type="button" class="belowbuttons" onclick="location.href='{% url 'homepage' %}'">Back to Homepage</button>
+    </div>
+
+    <div hidden>{% csrf_token %}</div>
+{% endblock %}
+
+{% block page_scripts %}
+    <script src="{% static 'mainapp/js/graph.js' %}"></script>
+{% endblock %}

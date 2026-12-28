@@ -89,6 +89,9 @@
         let completion = null;
 
         function handlePayload(payload) {
+            if (payload?.run_id && window.mathLlmRequests?.setRunId) {
+                window.mathLlmRequests.setRunId(payload.run_id);
+            }
             if (payload.type === 'error') {
                 throw streamError(
                     payload.error || payload.text || 'The model reported an error.',
@@ -114,6 +117,10 @@
             } else if (payload.type === 'technique') {
                 if (typeof handlers.onTechnique === 'function') {
                     handlers.onTechnique(payload);
+                }
+            } else if (payload.type === 'batch_complete') {
+                if (typeof handlers.onBatchComplete === 'function') {
+                    handlers.onBatchComplete(payload);
                 }
             } else if (payload.type === 'guidance') {
                 if (typeof handlers.onGuidance === 'function') {

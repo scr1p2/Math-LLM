@@ -1,0 +1,20 @@
+{% extends "mainapp/base.html" %}
+
+{% block title %}Log out{% endblock %}
+
+{% block page_content %}
+<main class="auth-page">
+    <section class="auth-card">
+        <div class="auth-heading">
+            <p class="auth-kicker">MathLLM</p>
+            <h1>Log out?</h1>
+            <p class="auth-copy">You can log back in anytime. Saved history stays with your account.</p>
+        </div>
+        <form method="post" action="{% url 'logout' %}">
+            {% csrf_token %}
+            <button type="submit" class="primary-button">Log out</button>
+        </form>
+        <p class="auth-switch"><a href="{% url 'homepage' %}">Back to homepage</a></p>
+    </section>
+</main>
+{% endblock %}

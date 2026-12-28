@@ -1,0 +1,51 @@
+{% extends "mainapp/base.html" %}
+{% load static %}
+
+{% block title %}Sign up{% endblock %}
+
+{% block page_styles %}
+    <link rel="stylesheet" type="text/css" href="{% static 'mainapp/auth.css' %}">
+{% endblock %}
+
+{% block page_content %}
+<main class="auth-page">
+    <section class="auth-card">
+        <div class="auth-heading">
+            <p class="auth-kicker">MathLLM</p>
+            <h1>Create your account</h1>
+            <p class="auth-copy">
+                Create an account to save solver, generator, and graphing work. You can still use the tools without one.
+            </p>
+        </div>
+
+        <form method="post" action="{% url 'signup' %}" class="auth-form">
+            {% csrf_token %}
+            <input type="hidden" name="next" value="{{ next }}">
+            {% if form.non_field_errors %}
+                <div class="auth-error" role="alert">{{ form.non_field_errors }}</div>
+            {% endif %}
+
+            <label for="{{ form.username.id_for_label }}">Username</label>
+            {{ form.username }}
+            {% if form.username.errors %}<p class="auth-field-error">{{ form.username.errors }}</p>{% endif %}
+
+            <label for="{{ form.email.id_for_label }}">Email (optional)</label>
+            {{ form.email }}
+            {% if form.email.errors %}<p class="auth-field-error">{{ form.email.errors }}</p>{% endif %}
+
+            <label for="{{ form.password1.id_for_label }}">Password</label>
+            {{ form.password1 }}
+            {% if form.password1.help_text %}<p class="auth-help">{{ form.password1.help_text }}</p>{% endif %}
+            {% if form.password1.errors %}<p class="auth-field-error">{{ form.password1.errors }}</p>{% endif %}
+
+            <label for="{{ form.password2.id_for_label }}">Confirm password</label>
+            {{ form.password2 }}
+            {% if form.password2.errors %}<p class="auth-field-error">{{ form.password2.errors }}</p>{% endif %}
+
+            <button type="submit" class="primary-button">Create account</button>
+        </form>
+
+        <p class="auth-switch">Already have an account? <a href="{% url 'login' %}">Log in</a>.</p>
+    </section>
+</main>
+{% endblock %}

@@ -91,6 +91,9 @@ class GenerationRun:
         validate_latex_output: bool | None = None,
         store_result: bool | None = None,
         max_attempts: int | None = None,
+        resume_content: str = "",
+        resume_reasoning: str = "",
+        resume_reason: str = "resume",
     ):
         self.role: RoleConfig = role_config(role_name)
         self.messages = messages
@@ -111,6 +114,9 @@ class GenerationRun:
             self.role.store_result if store_result is None else store_result
         )
         self.max_attempts = max(1, max_attempts or self.role.max_attempts)
+        self.resume_content = resume_content
+        self.resume_reasoning = resume_reasoning
+        self.resume_reason = resume_reason
         self.result = GenerationResult()
 
     def _cancelled(self) -> bool:
@@ -135,6 +141,7 @@ class GenerationRun:
         prior_reasoning = strip_technique_markers(reasoning or "").strip()
 
         is_guidance = bool(guidance) or reason == "guidance"
+        is_resume = reason == "resume"
         if draft and not is_guidance:
             base.append({"role": "assistant", "content": draft})
 
@@ -158,12 +165,20 @@ class GenerationRun:
                 "approach."
             )
         else:
-            sections.append(
-                "Your previous response stopped because it reached the current "
-                "output segment limit. Continue the solution from exactly where "
-                "you stopped. Do not restart from the beginning or repeat text "
-                "that is already in your draft."
-            )
+            if is_resume:
+                sections.append(
+                    "The user asked you to continue solving from a saved "
+                    "checkpoint. Continue from exactly where the draft and "
+                    "reasoning stopped. Do not restart from the beginning or "
+                    "repeat text that is already in your draft."
+                )
+            else:
+                sections.append(
+                    "Your previous response stopped because it reached the current "
+                    "output segment limit. Continue the solution from exactly where "
+                    "you stopped. Do not restart from the beginning or repeat text "
+                    "that is already in your draft."
+                )
 
         if prior_reasoning:
             sections.append(
@@ -212,6 +227,23 @@ class GenerationRun:
         )
         result = GenerationResult()
         self.result = result
+        if self.resume_content:
+            result.content = self.resume_content
+            result.reasoning = self.resume_reasoning
+            result.reasoning_chars = len(self.resume_reasoning)
+            result.finish_reason = "unknown"
+            result.complete = False
+            result.sentinel_found = False
+            messages = self._continuation_messages(
+                content=self.resume_content,
+                reasoning=self.resume_reasoning,
+                guidance=[],
+                reason=self.resume_reason,
+                prior_guidance=[],
+            )
+            streamed_content = ""
+            content_started = bool(self.resume_content)
+            reasoning_started = bool(self.resume_reasoning)
         options = dict(self.options)
         messages = [dict(message) for message in self.messages]
         streamed_content = ""

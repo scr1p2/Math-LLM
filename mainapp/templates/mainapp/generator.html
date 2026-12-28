@@ -2,11 +2,15 @@
 {% load static %}
 
 {% block title %}Problem Generator{% endblock %}
-{% block body_attributes %} class="theme-dark"{% endblock %}
+{% block body_attributes %}{% endblock %}
 
 {% block page_styles %}
     <link rel="stylesheet" type="text/css" href="{% static 'mainapp/pages.css' %}">
+    <link rel="stylesheet" type="text/css" href="{% static 'mainapp/outputs.css' %}">
     <link rel="stylesheet" type="text/css" href="{% static 'mainapp/generator.css' %}">
+    <link rel="stylesheet" type="text/css" href="{% static 'mainapp/save-toolbar.css' %}">
+    <link rel="stylesheet" type="text/css" href="{% static 'mainapp/options.css' %}">
+    <link rel="stylesheet" type="text/css" href="{% static 'mainapp/run-notice.css' %}">
 {% endblock %}
 
 {% block page_content %}
@@ -125,6 +129,24 @@
                         {% endfor %}
                     </section>
 
+                    <div class="deep-reasoning-field">
+                        <label class="deep-reasoning-option" for="generator-deep-reasoning">
+                            <input
+                                id="generator-deep-reasoning"
+                                name="deep_reasoning"
+                                type="checkbox"
+                                aria-describedby="generator-deep-help"
+                            >
+                            <span>Deeper reasoning for harder problems</span>
+                        </label>
+                        <p id="generator-deep-help" class="deep-reasoning-help">
+                            Turn this on when you want harder or more varied problem
+                            sets. It gives the model more room to work and may take
+                            longer or use more memory. Leave it off for simpler
+                            requests.
+                        </p>
+                    </div>
+
                     <div class="submit feature-submit">
                         <button
                             type="submit"
@@ -179,6 +201,46 @@
                         <span id="result-again-tooltip" class="visually-hidden">Generates a fresh problem set using the current selections.</span>
                     </div>
                 </div>
+                <div id="output-section" class="output-section hidden">
+                    <div class="output-intro">
+                        <p class="output-eyebrow">Ready</p>
+                        <h4 id="output-title">Your outputs</h4>
+                        <p id="output-description" class="output-description">
+                            Choose how you want to view or download this result.
+                        </p>
+                    </div>
+                    <div class="output-grid">
+                        <section id="output-pdf-card" class="output-card" aria-labelledby="output-pdf-title">
+                            <div class="output-card-heading">
+                                <span class="output-badge">PDF</span>
+                                <h5 id="output-pdf-title">Formatted document</h5>
+                            </div>
+                            <div class="output-card-actions">
+                                <button id="output-view-pdf" type="button" class="output-button output-button--primary">
+                                    View PDF
+                                </button>
+                                <button id="output-download-pdf" type="button" class="output-button output-button--secondary">
+                                    Download PDF
+                                </button>
+                            </div>
+                        </section>
+                        <section class="output-card" aria-labelledby="output-latex-title">
+                            <div class="output-card-heading">
+                                <span class="output-badge output-badge--latex">LaTeX</span>
+                                <h5 id="output-latex-title">Source code</h5>
+                            </div>
+                            <div class="output-card-actions">
+                                <button id="output-view-latex" type="button" class="output-button output-button--secondary">
+                                    View LaTeX
+                                </button>
+                                <button id="output-download-latex" type="button" class="output-button output-button--secondary">
+                                    Download LaTeX
+                                </button>
+                            </div>
+                        </section>
+                    </div>
+                    <p id="output-status" class="output-status" role="status" aria-live="polite"></p>
+                </div>
                 <pre id="result-text"></pre>
             </div>
         </div>
@@ -199,10 +261,53 @@
         >View PDF</button>
     </div>
 
+    <div
+        id="generator-save-toolbar"
+        class="fixed-save-toolbar hidden"
+        data-anonymous="{{ user.is_authenticated|yesno:'false,true' }}"
+    >
+        <button
+            id="generator-save-progress"
+            type="button"
+            class="belowbuttons save-progress-button"
+            title="Sign in or create an account to save this progress."
+        >Save progress</button>
+        <button
+            id="generator-save-history"
+            type="button"
+            class="belowbuttons save-history-button"
+            title="Sign in or create an account to save this problem set."
+        >Save to history</button>
+    </div>
+
     {% include "mainapp/partials/pdf_viewer.html" with iframe_id="generator-pdf-viewer" iframe_title="Generated problems PDF" default_title="Generated problem set PDF" %}
+
+    <dialog id="latex-viewer-dialog" class="latex-modal" aria-labelledby="latex-viewer-title">
+        <div class="latex-modal-panel">
+            <header class="latex-modal-header">
+                <div class="latex-modal-heading">
+                    <span class="latex-modal-badge" aria-hidden="true">LaTeX</span>
+                    <div class="latex-modal-heading-text">
+                        <h2 id="latex-viewer-title" class="latex-modal-title">LaTeX source</h2>
+                        <p id="latex-viewer-filename" class="latex-modal-filename" hidden></p>
+                    </div>
+                </div>
+                <button id="latex-close" type="button" class="latex-modal-close" aria-label="Close LaTeX viewer">×</button>
+            </header>
+            <div class="latex-modal-body">
+                <pre id="latex-viewer-content" class="latex-modal-content"></pre>
+            </div>
+            <footer class="latex-modal-footer">
+                <button id="latexcopy" type="button" class="latex-modal-action">Copy LaTeX</button>
+                <button id="latexdownload" type="button" class="latex-modal-action">Download LaTeX</button>
+                <button id="latex-close-footer" type="button" class="latex-modal-action latex-modal-action--primary">Close</button>
+            </footer>
+        </div>
+    </dialog>
 {% endblock %}
 
 {% block page_scripts %}
     <script src="{% static 'mainapp/js/pdf-viewer.js' %}"></script>
+    <script src="{% static 'mainapp/js/run-notice.js' %}"></script>
     <script src="{% static 'mainapp/js/generator.js' %}"></script>
 {% endblock %}

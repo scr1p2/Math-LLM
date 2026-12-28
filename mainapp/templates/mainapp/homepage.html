@@ -8,9 +8,9 @@
 {% endblock %}
 
 {% block page_content %}
-    {% include "mainapp/partials/theme_switcher.html" %}
+    <div class="mainsection homepage-section">
+        {% include "mainapp/partials/theme_switcher.html" %}
 
-    <div class="mainsection">
         <div class="title">
             <h1>MathLLM</h1>
         </div>
@@ -31,6 +31,14 @@
                 onclick="location.href='/generator'"
             >Go to Problem Generator</button>
             <span id="homepage-generator-tooltip" class="visually-hidden">Opens the Problem Generator, where you can create a practice problem set with optional solutions and a PDF.</span>
+            <button
+                class="graphbutton button-tooltip"
+                data-tooltip="Opens the standalone Graphing Calculator with live plotting, parameter animation, and save/restore."
+                title="Opens the standalone Graphing Calculator with live plotting, parameter animation, and save/restore."
+                aria-describedby="homepage-graph-tooltip"
+                onclick="location.href='/graph/'"
+            >Go to Graphing Calculator</button>
+            <span id="homepage-graph-tooltip" class="visually-hidden">Opens the standalone Graphing Calculator with live plotting, parameter animation, and save/restore.</span>
         </div>
     </div>
 

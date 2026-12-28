@@ -35,6 +35,24 @@ const resultCopy = document.getElementById('solver-result-copy');
 const resultDownload = document.getElementById('solver-result-download');
 const resultDownloadPdf = document.getElementById('solver-result-download-pdf');
 const viewPdfButton = document.getElementById('solver-view-pdf');
+const outputSection = document.getElementById('output-section');
+const outputPdfCard = document.getElementById('output-pdf-card');
+const outputViewPdf = document.getElementById('output-view-pdf');
+const outputDownloadPdf = document.getElementById('output-download-pdf');
+const outputViewLatex = document.getElementById('output-view-latex');
+const outputDownloadLatex = document.getElementById('output-download-latex');
+const outputStatus = document.getElementById('output-status');
+const latexViewerDialog = document.getElementById('latex-viewer-dialog');
+const latexViewerContent = document.getElementById('latex-viewer-content');
+const latexViewerFilename = document.getElementById('latex-viewer-filename');
+const latexCopy = document.getElementById('latexcopy');
+const latexDownload = document.getElementById('latexdownload');
+const latexClose = document.getElementById('latex-close');
+const latexCloseFooter = document.getElementById('latex-close-footer');
+const saveToolbar = document.getElementById('solver-save-toolbar');
+const saveProgressButton = document.getElementById('solver-save-progress');
+const saveHistoryButton = document.getElementById('solver-save-history');
+const solveSubmitButton = document.getElementById('solver-submit');
 const pdfViewerController = window.mathLlmPdfViewer.create({
     dialog: document.getElementById('pdf-viewer-dialog'),
     trigger: viewPdfButton,
@@ -110,6 +128,11 @@ let solutionPdfBlob = null;
 let solutionPdfFilename = 'solution.pdf';
 let solverCompletion = null;
 let activeRunId = '';
+let savedEntryId = '';
+let resumeEntryId = '';
+let savedProgress = false;
+let activeRequestScope = null;
+let savingProgress = false;
 let solvingActive = false;
 let guidanceInFlight = false;
 const techniqueStates = new Map();
@@ -328,7 +351,18 @@ function handleTechniqueEvent(payload) {
 
 function resetResultDisplay() {
     resultText.textContent = '';
-    setHidden(resultText, false);
+    setHidden(resultText, true);
+    setHidden(resultActions, true);
+    setHidden(outputSection, true);
+    if (latexViewerDialog?.open) {
+        closeLatexViewer();
+    }
+    if (latexViewerContent) {
+        latexViewerContent.textContent = '';
+    }
+    if (latexViewerFilename) {
+        latexViewerFilename.hidden = true;
+    }
     pdfViewerController.reset();
     setHidden(viewPdfButton, true);
     setHidden(resultActions, true);
@@ -357,6 +391,79 @@ function showResult() {
     setHidden(resultPanel, false);
 }
 
+function closeLatexViewer() {
+    if (!latexViewerDialog) {
+        return;
+    }
+    if (typeof latexViewerDialog.close === 'function' && latexViewerDialog.open) {
+        latexViewerDialog.close();
+    } else {
+        latexViewerDialog.removeAttribute('open');
+        latexViewerDialog.classList.remove('is-fallback-open');
+    }
+}
+
+function openLatexViewer(text, filename = '') {
+    if (!latexViewerDialog) {
+        return;
+    }
+    if (latexViewerContent) {
+        latexViewerContent.textContent = text || '';
+    }
+    if (latexViewerFilename) {
+        latexViewerFilename.textContent = filename;
+        latexViewerFilename.hidden = !filename;
+    }
+    if (typeof latexViewerDialog.showModal === 'function') {
+        try {
+            latexViewerDialog.showModal();
+        } catch {
+            latexViewerDialog.setAttribute('open', '');
+            latexViewerDialog.classList.add('is-fallback-open');
+        }
+    } else {
+        latexViewerDialog.setAttribute('open', '');
+        latexViewerDialog.classList.add('is-fallback-open');
+    }
+}
+
+function showSolverOutputs({ latex, pdfState = 'ready', status = '', filename = '' }) {
+    const hasLatex = Boolean(latex && latex.trim());
+    setHidden(resultText, true);
+    setHidden(resultActions, true);
+    setHidden(outputSection, false);
+    if (latexViewerContent) {
+        latexViewerContent.textContent = latex || '';
+    }
+    if (latexViewerFilename) {
+        latexViewerFilename.textContent = filename;
+        latexViewerFilename.hidden = !filename;
+    }
+    if (outputViewLatex) {
+        outputViewLatex.disabled = !hasLatex;
+    }
+    if (outputDownloadLatex) {
+        outputDownloadLatex.disabled = !hasLatex;
+    }
+    if (outputPdfCard) {
+        outputPdfCard.hidden = pdfState === 'unavailable';
+    }
+    if (outputViewPdf) {
+        outputViewPdf.disabled = pdfState !== 'ready';
+    }
+    if (outputDownloadPdf) {
+        outputDownloadPdf.disabled = pdfState !== 'ready';
+    }
+    if (outputStatus) {
+        outputStatus.textContent = status || '';
+        outputStatus.classList.toggle('is-warning', pdfState === 'preparing');
+        outputStatus.classList.toggle('is-error', pdfState === 'unavailable');
+    }
+    if (latexViewerDialog?.open) {
+        closeLatexViewer();
+    }
+}
+
 function showPdfResult(blob, filename, viewUrl = '') {
     if (!blob.size) {
         throw new Error('The solver returned an empty PDF.');
@@ -370,11 +477,15 @@ function showPdfResult(blob, filename, viewUrl = '') {
         viewUrl: solutionPdfViewUrl,
         filename: solutionPdfFilename,
     });
-    resultText.textContent = currentSolutionLatex;
-    setHidden(resultText, false);
-    setHidden(resultActions, false);
-    setHidden(viewPdfButton, false);
-    resultTitle.textContent = 'Solution PDF';
+    resultTitle.textContent = 'Solution ready';
+    setHidden(viewPdfButton, true);
+    setHidden(solutionOutputPanel, true);
+    showSolverOutputs({
+        latex: currentSolutionLatex,
+        pdfState: 'ready',
+        status: 'PDF ready. Choose how to view or download your solution.',
+        filename: `${solutionPdfFilename}.tex`,
+    });
     showStatusPanel();
     showResult();
 }
@@ -557,22 +668,24 @@ async function readProblemWithStream(file, signal) {
 
     imageOutput.textContent = '';
     setHidden(imageOutputPanel, false);
-    const response = await postFormData(readFormData, signal);
-    const { text } = await streamTextResponse(
-        response,
-        (chunk) => {
-            imageOutput.textContent += chunk;
-            imageOutput.scrollTop = imageOutput.scrollHeight;
-        },
-        appendStatus,
-        undefined,
-        undefined,
-        (replacement) => {
-            imageOutput.textContent = replacement;
-            imageOutput.scrollTop = imageOutput.scrollHeight;
-        },
-    );
-    return text;
+    return withRunNotice('Reading the image...', async () => {
+        const response = await postFormData(readFormData, signal);
+        const { text } = await streamTextResponse(
+            response,
+            (chunk) => {
+                imageOutput.textContent += chunk;
+                imageOutput.scrollTop = imageOutput.scrollHeight;
+            },
+            appendStatus,
+            undefined,
+            undefined,
+            (replacement) => {
+                imageOutput.textContent = replacement;
+                imageOutput.scrollTop = imageOutput.scrollHeight;
+            },
+        );
+        return text;
+    });
 }
 
 async function solveProblemWithStream(problemText, signal) {
@@ -588,6 +701,9 @@ async function solveProblemWithStream(problemText, signal) {
         solveFormData.append('additional_technique', notes);
     }
     solveFormData.append('source', currentMode);
+    if (document.getElementById('solver-deep-reasoning')?.checked) {
+        solveFormData.append('deep_reasoning', 'on');
+    }
     solveFormData.append('started_at', workflowStartedAt);
 
     solutionOutput.textContent = '';
@@ -604,64 +720,238 @@ async function solveProblemWithStream(problemText, signal) {
         setSolverStep('solving');
         startGuidanceComposer();
     };
-    const response = await postFormData(solveFormData, signal);
+    return withRunNotice('Solving your problem...', async () => {
+        const response = await postFormData(solveFormData, signal);
 
-    const { text } = await streamTextResponse(response, (chunk, payload) => {
-        captureRunId(payload);
-        markSolving();
-        solutionOutput.textContent += chunk;
-        solutionOutput.scrollTop = solutionOutput.scrollHeight;
-        loadingMessage.textContent = 'The math model is streaming the solution.';
-    }, (statusText, payload) => {
-        captureRunId(payload);
-        appendStatus(statusText);
-        if (
-            statusText === 'Math problem verified.'
-            || statusText.startsWith('Starting ')
-        ) {
-            markSolving();
-        }
-    }, (progressText, payload) => {
-        captureRunId(payload);
-        updateProgressStatus(progressText);
-    }, (completion) => {
-        captureRunId(completion);
-        solverCompletion = completion;
-        stopGuidanceComposer();
-    }, (replacement, payload) => {
-        captureRunId(payload);
-        solutionOutput.textContent = replacement;
-        solutionOutput.scrollTop = solutionOutput.scrollHeight;
-    }, {
-        onReasoning: (delta, payload) => {
+        const { text } = await streamTextResponse(response, (chunk, payload) => {
             captureRunId(payload);
             markSolving();
-            handleReasoningDelta(delta);
-            loadingMessage.textContent = 'The math model is reasoning through the problem.';
-        },
-        onTechnique: (payload) => {
+            solutionOutput.textContent += chunk;
+            solutionOutput.scrollTop = solutionOutput.scrollHeight;
+            loadingMessage.textContent = 'The math model is streaming the solution.';
+        }, (statusText, payload) => {
             captureRunId(payload);
-            handleTechniqueEvent(payload);
-        },
-        onGuidance: (payload) => {
-            captureRunId(payload);
-            appendStatus(payload.text || 'Applying your guidance and continuing...');
-            setGuidanceStatus('Guidance applied. Continuing from the current reasoning and draft...');
-            loadingMessage.textContent = 'Applying your guidance and continuing...';
-        },
-        onContinuation: (payload) => {
-            captureRunId(payload);
-            setGuidanceStatus('Continuing from the model\'s previous reasoning and draft...');
-        },
-        onReasoningReplace: (text) => {
-            resetReasoningOutput();
-            if (text) {
-                handleReasoningDelta(text);
+            appendStatus(statusText);
+            if (
+                statusText === 'Math problem verified.'
+                || statusText.startsWith('Starting ')
+            ) {
+                markSolving();
             }
-            resetTechniqueTracker();
-        },
+        }, (progressText, payload) => {
+            captureRunId(payload);
+            updateProgressStatus(progressText);
+        }, (completion) => {
+            captureRunId(completion);
+            solverCompletion = completion;
+            stopGuidanceComposer();
+        }, (replacement, payload) => {
+            captureRunId(payload);
+            solutionOutput.textContent = replacement;
+            solutionOutput.scrollTop = solutionOutput.scrollHeight;
+        }, {
+            onReasoning: (delta, payload) => {
+                captureRunId(payload);
+                markSolving();
+                handleReasoningDelta(delta);
+                loadingMessage.textContent = 'The math model is reasoning through the problem.';
+            },
+            onTechnique: (payload) => {
+                captureRunId(payload);
+                handleTechniqueEvent(payload);
+            },
+            onGuidance: (payload) => {
+                captureRunId(payload);
+                appendStatus(payload.text || 'Applying your guidance and continuing...');
+                setGuidanceStatus('Guidance applied. Continuing from the current reasoning and draft...');
+                loadingMessage.textContent = 'Applying your guidance and continuing...';
+            },
+            onContinuation: (payload) => {
+                captureRunId(payload);
+                setGuidanceStatus('Continuing from the model\'s previous reasoning and draft...');
+            },
+            onReasoningReplace: (text) => {
+                resetReasoningOutput();
+                if (text) {
+                    handleReasoningDelta(text);
+                }
+                resetTechniqueTracker();
+            },
+        });
+        return text;
     });
-    return text;
+}
+
+async function postJson(url, body) {
+    const response = await fetch(url, {
+        method: 'POST',
+        headers: {
+            'Content-Type': 'application/json',
+            'X-CSRFToken': csrfToken,
+        },
+        body: JSON.stringify(body),
+    });
+    let data = {};
+    try {
+        data = await response.json();
+    } catch {
+        // Keep the generic error when the response is not JSON.
+    }
+    if (!response.ok) {
+        throw new Error(data.error || 'Could not save this work.');
+    }
+    return data;
+}
+
+async function saveSolver(complete) {
+    const content = complete ? currentSolutionLatex : (solutionOutput?.textContent || '');
+    const reasoning = reasoningOutput?.textContent || '';
+    const inputs = {
+        problem: problemInput?.value || '',
+        branch: branchSelect?.value || '',
+        techniques: selectedTechniques(),
+        additional_technique: notesInput?.value || '',
+        source: currentMode,
+    };
+    const metadata = {
+        started_at: workflowStartedAt,
+        client_timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || '',
+        deep_reasoning: Boolean(document.getElementById('solver-deep-reasoning')?.checked),
+    };
+    return postJson('/solver/save/', {
+        entry_id: savedEntryId,
+        run_id: activeRunId,
+        content,
+        reasoning,
+        inputs,
+        metadata,
+        complete,
+    });
+}
+
+async function saveSolverProgress() {
+    if (!saveToolbar || saveToolbar.dataset.anonymous === 'true') {
+        window.alert('Sign in or create an account to save this progress.');
+        return null;
+    }
+    const data = await saveSolver(false);
+    savedEntryId = data.entry_id;
+    savedProgress = true;
+    setHidden(saveToolbar, true);
+    activeRequestScope?.abort();
+    return data;
+}
+
+async function saveSolverHistory() {
+    if (!saveToolbar || saveToolbar.dataset.anonymous === 'true') {
+        window.alert('Sign in or create an account to save this solution.');
+        return null;
+    }
+    const data = await saveSolver(true);
+    savedEntryId = data.entry_id;
+    setHidden(saveToolbar, true);
+    return data;
+}
+
+async function loadResume(entryId) {
+    const response = await fetch(`/history/${entryId}/resume-data/`);
+    if (!response.ok) {
+        throw new Error('Could not load this saved session.');
+    }
+    const data = await response.json();
+    resumeEntryId = data.entry_id;
+    savedEntryId = data.entry_id;
+    const inputs = data.inputs || {};
+    document.getElementById('solver-deep-reasoning').checked = Boolean((data.metadata || {}).deep_reasoning);
+    problemInput.value = inputs.problem || '';
+    branchSelect.value = inputs.branch || '';
+    renderTechniques();
+    (inputs.techniques || []).forEach((technique) => {
+        const checkbox = techniqueContainer?.querySelector(
+            `input[name="techniques"][value="${CSS.escape(technique)}"]`,
+        );
+        if (checkbox) {
+            checkbox.checked = true;
+        }
+    });
+    updateTechniqueState();
+    notesInput.value = inputs.additional_technique || '';
+    setMode('text');
+    solutionOutput.textContent = data.content || '';
+    reasoningOutput.textContent = data.reasoning || '';
+    setHidden(reasoningOutputPanel, !data.reasoning);
+    setHidden(solutionOutputPanel, false);
+    setHidden(formPanel, false);
+    setHidden(resultPanel, true);
+    setHidden(saveToolbar, false);
+    solveSubmitButton.textContent = 'Continue saved solution';
+    appendStatus('Loaded the saved session. Continue when ready.');
+}
+
+async function loadRestore(entryId) {
+    const response = await fetch(`/history/${entryId}/resume-data/`);
+    if (!response.ok) {
+        throw new Error('Could not load this saved solution.');
+    }
+    const data = await response.json();
+    resumeEntryId = '';
+    const inputs = data.inputs || {};
+    document.getElementById('solver-deep-reasoning').checked = Boolean((data.metadata || {}).deep_reasoning);
+    problemInput.value = inputs.problem || '';
+    branchSelect.value = inputs.branch || '';
+    renderTechniques();
+    (inputs.techniques || []).forEach((technique) => {
+        const checkbox = techniqueContainer?.querySelector(
+            `input[name="techniques"][value="${CSS.escape(technique)}"]`,
+        );
+        if (checkbox) {
+            checkbox.checked = true;
+        }
+    });
+    updateTechniqueState();
+    notesInput.value = inputs.additional_technique || '';
+    setMode('text');
+    solutionOutput.textContent = data.content || '';
+    reasoningOutput.textContent = data.reasoning || '';
+    setHidden(reasoningOutputPanel, !data.reasoning);
+    setHidden(solutionOutputPanel, false);
+    setHidden(formPanel, false);
+    setHidden(resultPanel, true);
+    setHidden(saveToolbar, false);
+    solveSubmitButton.textContent = 'Solve problem';
+    appendStatus('Restored the saved solution. You can edit it and solve again.');
+}
+
+async function resumeSolverWithStream(entryId, signal) {
+    return withRunNotice('Continuing the saved solution...', async () => {
+        const formData = new FormData();
+        formData.append('entry_id', entryId);
+        const response = await postFormData('/solver/resume/', formData, signal);
+        await streamTextResponse(
+            response,
+            (chunk) => {
+                solutionOutput.textContent += chunk;
+                solutionOutput.scrollTop = solutionOutput.scrollHeight;
+                loadingMessage.textContent = 'The model is continuing the saved solution.';
+            },
+            appendStatus,
+            updateProgressStatus,
+            (completion) => {
+                solverCompletion = completion;
+            },
+            (replacement) => {
+                solutionOutput.textContent = replacement;
+                solutionOutput.scrollTop = solutionOutput.scrollHeight;
+            },
+            {
+                onReasoning: (delta) => {
+                    handleReasoningDelta(delta);
+                    loadingMessage.textContent = 'The model is continuing its reasoning.';
+                },
+            },
+        );
+        return (solutionOutput.textContent || '').trim();
+    });
 }
 
 function resetReasoningAndTechniques() {
@@ -774,7 +1064,7 @@ async function requestPdf(solution, signal, completion = null) {
     };
 }
 
-async function copySolutionLatex() {
+async function copySolutionLatex(target = resultCopy) {
     if (!currentSolutionLatex) {
         return;
     }
@@ -791,13 +1081,13 @@ async function copySolutionLatex() {
         document.execCommand('copy');
         helper.remove();
     }
-    if (resultCopy) {
-        const originalLabel = resultCopy.textContent;
-        resultCopy.textContent = 'Copied!';
-        resultCopy.disabled = true;
+    if (target) {
+        const originalLabel = target.textContent;
+        target.textContent = 'Copied!';
+        target.disabled = true;
         window.setTimeout(() => {
-            resultCopy.textContent = originalLabel;
-            resultCopy.disabled = false;
+            target.textContent = originalLabel;
+            target.disabled = false;
         }, 1600);
     }
 }
@@ -906,10 +1196,13 @@ async function handleSubmit(event) {
     }
 
     workflowStartedAt = new Date().toISOString();
+    savedProgress = false;
+    savedEntryId = '';
 
     setHidden(formPanel, true);
     setHidden(resultPanel, true);
     setHidden(loadingScreen, false);
+    setHidden(saveToolbar, false);
     resetResultDisplay();
     setLoadingState(currentMode === 'image' ? 'reading' : 'validating');
     showStatusPanel();
@@ -917,6 +1210,7 @@ async function handleSubmit(event) {
     setSolverStep(currentMode === 'image' ? 'reading' : 'validate');
 
     const requestScope = window.mathLlmRequests.begin();
+    activeRequestScope = requestScope;
     if (cancelButton) {
         cancelButton.disabled = false;
     }
@@ -937,7 +1231,12 @@ async function handleSubmit(event) {
             problem = problemInput.value.trim();
         }
 
-        const solution = await solveProblemWithStream(problem, requestScope.signal);
+        let solution;
+        if (resumeEntryId) {
+            solution = await resumeSolverWithStream(resumeEntryId, requestScope.signal);
+        } else {
+            solution = await solveProblemWithStream(problem, requestScope.signal);
+        }
 
         if (!solution || !solution.trim()) {
             throw new Error('The model returned an empty solution.');
@@ -964,10 +1263,21 @@ async function handleSubmit(event) {
 
         setStatusPill('Complete', 'complete');
         setSolverStep('complete');
+        setHidden(saveToolbar, true);
         showPdfResult(pdfResult.blob, pdfResult.filename, pdfResult.viewUrl);
     } catch (error) {
         if (error.name === 'AbortError') {
             stopGuidanceComposer();
+            if (savedProgress && savedEntryId) {
+                setHidden(loadingScreen, true);
+                hideStatusPanel();
+                setSolverStep('');
+                setStatusPill('Saved progress', 'complete');
+                showErrorBanner('Progress saved. Open History to resume this solution.');
+                setHidden(formPanel, false);
+                status.announce('Progress saved. Open History to resume.');
+                return;
+            }
             setHidden(loadingScreen, true);
             hideStatusPanel();
             setSolverStep('');
@@ -1004,14 +1314,17 @@ async function handleSubmit(event) {
             const partial = (solutionOutput.textContent || '').trim();
             currentSolutionLatex = partial;
             setHidden(resultPanel, false);
-            setHidden(resultActions, false);
             pdfViewerController.reset();
             setHidden(viewPdfButton, true);
-            setHidden(resultDownloadPdf, true);
-            setHidden(resultText, true);
-            setHidden(solutionOutputPanel, false);
+            setHidden(solutionOutputPanel, true);
+            showSolverOutputs({
+                latex: partial,
+                pdfState: 'unavailable',
+                status: 'PDF is unavailable for this partial result. You can view or download the partial LaTeX.',
+                filename: 'solution.tex',
+            });
             appendStatus(
-                'The response is incomplete. Download the partial LaTeX or try again.',
+                'The response is incomplete. View or download the partial LaTeX or try again.',
             );
         } else {
             // Errors always restore the default form view. The loading screen
@@ -1034,16 +1347,50 @@ async function handleSubmit(event) {
 
 modeInputs.forEach((input) => {
     input.addEventListener('change', () => {
-        setMode(currentModeValue());
+saveProgressButton?.addEventListener('click', () => {
+    saveSolverProgress().catch((error) => {
+        showErrorBanner(error.message || 'Could not save progress.');
+    });
+});
+saveHistoryButton?.addEventListener('click', () => {
+    saveSolverHistory().catch((error) => {
+        showErrorBanner(error.message || 'Could not save this solution.');
+    });
+});
+
+const resumeId = new URLSearchParams(location.search).get('resume');
+if (resumeId) {
+    loadResume(resumeId).catch((error) => {
+        showErrorBanner(error.message || 'Could not load this saved session.');
+    });
+} else {
+    const restoreId = new URLSearchParams(location.search).get('restore');
+    if (restoreId) {
+        loadRestore(restoreId).catch((error) => {
+            showErrorBanner(error.message || 'Could not load this saved session.');
+        });
+    }
+}
+
+setMode(currentModeValue());
     });
 });
 
 branchSelect?.addEventListener('change', renderTechniques);
 problemInput?.addEventListener('input', updateProblemCount);
 fileInput?.addEventListener('change', updateImagePreview);
-resultCopy?.addEventListener('click', copySolutionLatex);
+resultCopy?.addEventListener('click', () => copySolutionLatex());
 resultDownload?.addEventListener('click', downloadSolutionTex);
 resultDownloadPdf?.addEventListener('click', downloadSolutionPdf);
+outputViewLatex?.addEventListener('click', () => openLatexViewer(currentSolutionLatex, `${solutionPdfFilename}.tex`));
+outputDownloadLatex?.addEventListener('click', downloadSolutionTex);
+outputViewPdf?.addEventListener('click', () => pdfViewerController.open());
+outputDownloadPdf?.addEventListener('click', downloadSolutionPdf);
+latexCopy?.addEventListener('click', () => copySolutionLatex(latexCopy));
+latexDownload?.addEventListener('click', downloadSolutionTex);
+latexClose?.addEventListener('click', closeLatexViewer);
+latexCloseFooter?.addEventListener('click', closeLatexViewer);
+latexViewerDialog?.addEventListener('close', () => latexViewerDialog.classList.remove('is-fallback-open'));
 guidanceForm?.addEventListener('submit', sendGuidance);
 guidanceInput?.addEventListener('input', updateGuidanceCount);
 guidanceForm?.addEventListener('keydown', (event) => {
@@ -1061,11 +1408,20 @@ cancelButton?.addEventListener('click', () => {
     loadingMessage.textContent = 'Cancelling the solver request.';
     setStatusPill('Stopping', 'cancelling');
     status.announce('Stopping the solver.');
+    if (resumeEntryId) {
+        resumeEntryId = '';
+        savedEntryId = '';
+    }
     window.mathLlmRequests.cancel();
 });
 
 if (form) {
     form.addEventListener('submit', handleSubmit);
+}
+
+if (saveToolbar?.dataset.anonymous === 'true') {
+    saveProgressButton?.setAttribute('aria-disabled', 'true');
+    saveHistoryButton?.setAttribute('aria-disabled', 'true');
 }
 
 setMode(currentModeValue());

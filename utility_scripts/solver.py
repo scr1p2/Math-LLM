@@ -18,7 +18,7 @@ from utility_scripts.curriculum import ALL_TECHNIQUES, MATH_BRANCHES
 from utility_scripts.events import FeatureEvent
 from utility_scripts.latex_contract import LATEX_CONTRACT_PROMPT
 from utility_scripts.llm.generation import GenerationRun
-from utility_scripts.llm.roles import role_config, role_model
+from utility_scripts.llm.roles import options_with_deep_reasoning, role_config, role_model
 from utility_scripts.llm.technique_trace import (
     TechniqueMarkerParser,
     derive_techniques_used,
@@ -682,6 +682,10 @@ def solve_events(
     source: str = "image",
     cancellation_event: Event | None = None,
     run_controller: Any = None,
+    resume_content: str = "",
+    resume_reasoning: str = "",
+    skip_validation: bool = False,
+    deep_reasoning: bool = False,
 ) -> Iterator[Any]:
     """Validate the problem, then stream the solution as model events.
 
@@ -694,33 +698,37 @@ def solve_events(
     if cancellation_event is not None and cancellation_event.is_set():
         return
 
-    try:
-        is_math_problem, reason = validate_math_problem(problem_text)
-    except ValidationTimeoutError as exc:
-        yield FeatureEvent(
-            "error",
-            text=str(exc),
-            payload={
-                "code": "validation_timeout",
-                "error": str(exc),
-                "retryable": True,
-            },
-        )
-        return
-    except RuntimeError as exc:
-        yield ("error", str(exc))
-        return
+    if skip_validation and resume_content:
+        yield ("status", "Resuming from the saved checkpoint...")
+    else:
+        try:
+            is_math_problem, reason = validate_math_problem(problem_text)
+        except ValidationTimeoutError as exc:
+            yield FeatureEvent(
+                "error",
+                text=str(exc),
+                payload={
+                    "code": "validation_timeout",
+                    "error": str(exc),
+                    "retryable": True,
+                },
+            )
+            return
+        except RuntimeError as exc:
+            yield ("error", str(exc))
+            return
 
-    if not is_math_problem:
-        logger.info(
-            "solver.validation.rejected source=%s problem_length=%s",
-            source,
-            len(problem_text),
-        )
-        yield ("invalid", reason)
-        return
+        if not is_math_problem:
+            logger.info(
+                "solver.validation.rejected source=%s problem_length=%s",
+                source,
+                len(problem_text),
+            )
+            yield ("invalid", reason)
+            return
 
     solver = role_config("solver")
+    options = options_with_deep_reasoning(solver, deep_reasoning)
     yield ("status", "Math problem verified.")
     yield ("status", f"Starting {solver.model}...")
     if cancellation_event is not None and cancellation_event.is_set():
@@ -738,6 +746,9 @@ def solve_events(
         ),
         cancellation_event=cancellation_event,
         controller=run_controller,
+        options=options,
+        resume_content=resume_content,
+        resume_reasoning=resume_reasoning,
     )
     try:
         yield from _stream_solver_run(

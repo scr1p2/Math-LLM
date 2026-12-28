@@ -58,6 +58,7 @@ class GeneratorForm(forms.Form):
         },
     )
     include_solutions = forms.BooleanField(required=False)
+    deep_reasoning = forms.BooleanField(required=False)
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -155,6 +156,7 @@ class SolverRequestForm(forms.Form):
         required=False,
         initial="text",
     )
+    deep_reasoning = forms.BooleanField(required=False)
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)

@@ -1,6 +1,7 @@
 """Tests for live solver controls and technique-marker parsing."""
 
 from django.test import SimpleTestCase
+from django.urls import reverse
 
 from utility_scripts.llm.control import (
     MAX_FEEDBACK_LENGTH,
@@ -63,6 +64,21 @@ class RunControllerTests(SimpleTestCase):
 
         unregister_run(controller.run_id)
         self.assertIsNone(get_run(controller.run_id))
+
+    def test_cancel_run_endpoint_cancels_registered_run(self):
+        controller = RunController()
+        register_run(controller)
+        try:
+            response = self.client.post(
+                reverse("cancel_run"),
+                {"run_id": controller.run_id},
+            )
+        finally:
+            unregister_run(controller.run_id)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.json()["ok"])
+        self.assertTrue(controller.cancellation_event.is_set())
 
     def test_registry_caps_active_runs(self):
         controllers = [RunController() for _ in range(51)]

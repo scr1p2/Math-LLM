@@ -243,19 +243,28 @@
 
 .solver-cancel-button {
   margin-top: 14px;
+  min-height: 44px;
   padding: 10px 18px;
   border: 1px solid var(--line);
   border-radius: 10px;
-  background: var(--panel);
+  background: var(--panel-solid);
   color: var(--ink);
   font: inherit;
   font-weight: 600;
   cursor: pointer;
-  transition: border-color 160ms ease, background-color 160ms ease;
+  transition: border-color 160ms ease, background-color 160ms ease, transform 160ms ease, box-shadow 160ms ease;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
 }
 
 .solver-cancel-button:hover {
-  border-color: var(--ink);
+  border-color: var(--solver-border);
+  background: var(--solver-soft);
+  transform: translateY(-1px);
+}
+
+.solver-cancel-button:active {
+  background: var(--surface-hover);
+  transform: translateY(0);
 }
 
 .solver-cancel-button:focus-visible {
@@ -266,6 +275,8 @@
 .solver-cancel-button:disabled {
   opacity: 0.55;
   cursor: progress;
+  transform: none;
+  box-shadow: none;
 }
 
 .status-pill[data-state="validating"] {
@@ -282,7 +293,42 @@ body.theme-light .solver-counter.is-warning {
   color: #8a5a06;
 }
 
+.fixed-save-toolbar {
+  position: fixed;
+  right: 20px;
+  bottom: 90px;
+  z-index: 80;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  align-items: stretch;
+}
+
+.fixed-save-toolbar.hidden {
+  display: none;
+}
+
+.fixed-save-toolbar .belowbuttons {
+  width: auto;
+  min-height: 44px;
+  padding: 9px 14px;
+  font-size: 15px;
+  background: var(--panel-solid);
+}
+
+.fixed-save-toolbar .belowbuttons[aria-disabled="true"] {
+  opacity: 0.72;
+  cursor: not-allowed;
+}
+
 @media (max-width: 760px) {
+  .fixed-save-toolbar {
+    right: 12px;
+    bottom: 80px;
+  }
+}
+
+@media (max-width: 560px) {
   .solver-mode-options,
   .solver-selection {
     grid-template-columns: 1fr;

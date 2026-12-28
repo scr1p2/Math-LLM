@@ -85,6 +85,16 @@ class GeneratorRequestTests(SimpleTestCase):
         self.assertEqual(request.difficulty, "medium")
         self.assertFalse(request.include_solutions)
 
+    def test_parse_reads_deep_reasoning(self):
+        request = parse_generator_request(self.make_post(count="2", deep_reasoning="on"))
+
+        self.assertTrue(request.deep_reasoning)
+
+    def test_parse_defaults_deep_reasoning_off(self):
+        request = parse_generator_request(self.make_post(count="2"))
+
+        self.assertFalse(request.deep_reasoning)
+
     def test_parse_rejects_missing_concepts(self):
         with self.assertRaisesRegex(ValueError, "at least one"):
             parse_generator_request(self.make_post(concepts=()))
@@ -124,6 +134,18 @@ class GeneratorFormTests(SimpleTestCase):
         self.assertFalse(form.is_valid())
         self.assertIn("at least one", first_form_error(form))
 
+    def test_form_accepts_deep_reasoning(self):
+        form = GeneratorForm({
+            "concepts": ["Linear equations"],
+            "style": "textbook",
+            "difficulty": "easy",
+            "count": "2",
+            "deep_reasoning": "on",
+        })
+
+        self.assertTrue(form.is_valid(), form.errors)
+        self.assertTrue(form.cleaned_data["deep_reasoning"])
+
     def test_form_limits_concepts_using_the_configured_setting(self):
         concepts = sorted(ALL_CONCEPTS)[:3]
         with override_settings(GENERATOR_MAX_CONCEPTS=2):
@@ -136,6 +158,22 @@ class GeneratorFormTests(SimpleTestCase):
 
             self.assertFalse(form.is_valid())
             self.assertIn("at most 2", first_form_error(form))
+
+
+class DeepReasoningOptionsTests(SimpleTestCase):
+    def test_deep_reasoning_merges_options_without_replacing_them(self):
+        from utility_scripts.llm.roles import (
+            DEEP_REASONING_NUM_CTX,
+            options_with_deep_reasoning,
+            role_config,
+        )
+
+        role = role_config("generator")
+        options = options_with_deep_reasoning(role, True)
+
+        self.assertEqual(options["num_ctx"], DEEP_REASONING_NUM_CTX)
+        self.assertEqual(options.get("temperature"), role.options.get("temperature"))
+        self.assertEqual(options_with_deep_reasoning(role, False), role.options)
 
 
 class GeneratorPromptTests(SimpleTestCase):
@@ -179,8 +217,10 @@ class FakeProvider:
     def __init__(self, chunks=(), error=None):
         self.chunks = chunks
         self.error = error
+        self.requests = []
 
     def stream(self, request):
+        self.requests.append(request)
         if self.error is not None:
             raise self.error
         for chunk in self.chunks:
@@ -188,13 +228,14 @@ class FakeProvider:
 
 
 class GeneratorEventsTests(SimpleTestCase):
-    def make_request(self, count=1):
+    def make_request(self, count=1, deep_reasoning=False):
         return GeneratorRequest(
             concepts=("Linear equations",),
             style="textbook",
             difficulty="easy",
             count=count,
             include_solutions=True,
+            deep_reasoning=deep_reasoning,
         )
 
     def test_generate_events_streams_status_and_content(self):
@@ -222,6 +263,25 @@ class GeneratorEventsTests(SimpleTestCase):
         self.assertEqual(events[-1].type, "done")
         self.assertTrue(events[-1].payload["complete"])
 
+    def test_generate_events_deep_reasoning_uses_larger_context(self):
+        from utility_scripts.llm.types import Completed, TextDelta
+        from utility_scripts.llm.roles import DEEP_REASONING_NUM_CTX
+
+        provider = FakeProvider(
+            chunks=[
+                TextDelta("Problem 1\n\n%% MATHLLM-END"),
+                Completed("stop"),
+            ]
+        )
+
+        with patch(
+            "utility_scripts.llm.generation.get_provider",
+            return_value=provider,
+        ):
+            list(generate_events(self.make_request(deep_reasoning=True)))
+
+        self.assertEqual(provider.requests[0].options["num_ctx"], DEEP_REASONING_NUM_CTX)
+
     def test_generate_events_translates_missing_model(self):
         provider = FakeProvider(error=ollama.ResponseError("model not found", 404))
 
@@ -233,6 +293,7 @@ class GeneratorEventsTests(SimpleTestCase):
 
         self.assertEqual(events[-1].type, "error")
         self.assertIn("ollama pull", events[-1].text)
+
 
 class GeneratorViewTests(SimpleTestCase):
     def setUp(self):
@@ -256,6 +317,20 @@ class GeneratorViewTests(SimpleTestCase):
         self.assertContains(response, "mainapp/js/generator.js")
         self.assertContains(response, 'id="concept-search"')
         self.assertContains(response, 'id="concept-clear"')
+        self.assertContains(response, 'id="generator-deep-reasoning"')
+        self.assertContains(response, "Deeper reasoning for harder problems")
+        self.assertContains(response, "harder or more varied")
+        self.assertContains(response, 'id="output-section"')
+        self.assertContains(response, 'class="output-section hidden"')
+        self.assertContains(response, 'id="output-view-latex"')
+        self.assertContains(response, 'id="output-download-latex"')
+        self.assertContains(response, 'id="output-view-pdf"')
+        self.assertContains(response, 'id="output-download-pdf"')
+        self.assertContains(response, 'id="latex-viewer-dialog"')
+        self.assertContains(response, "mainapp/outputs.css")
+        self.assertContains(response, "mainapp/options.css")
+        self.assertContains(response, "mainapp/run-notice.css")
+        self.assertContains(response, "mainapp/js/run-notice.js")
         self.assertContains(response, 'id="generator-cancel"')
         self.assertContains(response, 'id="result-actions"')
         self.assertContains(response, 'id="result-download-pdf"')

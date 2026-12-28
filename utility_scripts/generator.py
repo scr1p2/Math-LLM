@@ -13,7 +13,7 @@ from utility_scripts.generation_cleanup import normalize_problem_set
 from utility_scripts.generation_store import stash_generation
 from utility_scripts.latex_contract import LATEX_CONTRACT_PROMPT
 from utility_scripts.llm.generation import GenerationRun
-from utility_scripts.llm.roles import role_config
+from utility_scripts.llm.roles import options_with_deep_reasoning, role_config
 from utility_scripts.llm.types import GenerationError
 from utility_scripts.prompts.repository import (
     append_completion_marker,
@@ -31,6 +31,7 @@ class GeneratorRequest:
     difficulty: str
     count: int
     include_solutions: bool
+    deep_reasoning: bool = False
 
 
 def read_generator_prompt() -> str:
@@ -60,6 +61,7 @@ def parse_generator_request(post) -> GeneratorRequest:
         difficulty=data["difficulty"],
         count=data["count"],
         include_solutions=data["include_solutions"],
+        deep_reasoning=data.get("deep_reasoning", False),
     )
 
 
@@ -94,6 +96,7 @@ def _batch_request(request: GeneratorRequest, count: int) -> GeneratorRequest:
         difficulty=request.difficulty,
         count=count,
         include_solutions=request.include_solutions,
+        deep_reasoning=request.deep_reasoning,
     )
 
 
@@ -101,9 +104,12 @@ def generate_events(
     request: GeneratorRequest,
     *,
     cancellation_event: Event | None = None,
+    existing_parts: list[str] | None = None,
+    start_batch: int = 0,
 ) -> Iterator[Any]:
     """Yield status and content events for a generated problem set."""
     generator = role_config("generator")
+    options = options_with_deep_reasoning(generator, request.deep_reasoning)
     yield ("status", f"Starting {generator.model}...")
     if cancellation_event is not None and cancellation_event.is_set():
         return
@@ -120,7 +126,7 @@ def generate_events(
         batch_size,
     )
 
-    parts: list[str] = []
+    parts: list[str] = list(existing_parts or [])
     warnings: list[str] = []
     attempts_total = 0
     usage_totals = {
@@ -140,7 +146,8 @@ def generate_events(
             },
         )
 
-    for offset in range(0, request.count, batch_size):
+    start_offset = start_batch * batch_size
+    for offset in range(start_offset, request.count, batch_size):
         if cancellation_event is not None and cancellation_event.is_set():
             return
         batch_count = min(batch_size, request.count - offset)
@@ -159,6 +166,7 @@ def generate_events(
             "generator",
             [{"role": "user", "content": prompt}],
             cancellation_event=cancellation_event,
+            options=options,
             store_result=False,
         )
         try:
@@ -222,6 +230,15 @@ def generate_events(
             "progress",
             payload={
                 "stage": "generate",
+                "completed": end_number,
+                "total": request.count,
+            },
+        )
+        yield FeatureEvent(
+            "batch_complete",
+            payload={
+                "index": len(parts) - 1,
+                "text": batch_content,
                 "completed": end_number,
                 "total": request.count,
             },

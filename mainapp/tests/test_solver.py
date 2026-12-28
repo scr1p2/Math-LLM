@@ -75,6 +75,20 @@ def make_post(**values):
 
 
 class SolverPipelineTests(SimpleTestCase):
+    def test_options_with_deep_reasoning_merges_generator_options(self):
+        from utility_scripts.llm.roles import (
+            DEEP_REASONING_NUM_CTX,
+            options_with_deep_reasoning,
+            role_config,
+        )
+
+        role = role_config("generator")
+        options = options_with_deep_reasoning(role, True)
+
+        self.assertEqual(options["num_ctx"], DEEP_REASONING_NUM_CTX)
+        self.assertEqual(options.get("temperature"), role.options.get("temperature"))
+        self.assertEqual(options_with_deep_reasoning(role, False), role.options)
+
     def test_solve_problem_to_pdf_runs_stages_in_order(self):
         with (
             patch(
@@ -292,6 +306,65 @@ class SolverPipelineTests(SimpleTestCase):
         self.assertFalse(chat.call_args.kwargs["stream"])
         self.assertIs(chat.call_args.kwargs["think"], False)
         self.assertEqual(chat.call_args.kwargs["format"], "json")
+
+    def test_solve_events_deep_reasoning_uses_larger_context(self):
+        from utility_scripts.llm.types import Completed, TextDelta
+        from utility_scripts.llm.roles import DEEP_REASONING_NUM_CTX
+
+        class RecordingProvider:
+            def __init__(self):
+                self.requests = []
+
+            def stream(self, request):
+                self.requests.append(request)
+                yield TextDelta("Step 1\n\n%% MATHLLM-END")
+                yield Completed("stop")
+
+        provider = RecordingProvider()
+        with (
+            patch(
+                "utility_scripts.solver.validate_math_problem",
+                return_value=(True, ""),
+            ),
+            patch(
+                "utility_scripts.llm.generation.get_provider",
+                return_value=provider,
+            ),
+        ):
+            list(solve_events("problem", deep_reasoning=True))
+
+        self.assertEqual(provider.requests[-1].options["num_ctx"], DEEP_REASONING_NUM_CTX)
+
+    def test_solve_events_default_uses_default_context(self):
+        from utility_scripts.llm.types import Completed, TextDelta
+        from utility_scripts.llm.roles import role_config
+
+        class RecordingProvider:
+            def __init__(self):
+                self.requests = []
+
+            def stream(self, request):
+                self.requests.append(request)
+                yield TextDelta("Step 1\n\n%% MATHLLM-END")
+                yield Completed("stop")
+
+        provider = RecordingProvider()
+        with (
+            patch(
+                "utility_scripts.solver.validate_math_problem",
+                return_value=(True, ""),
+            ),
+            patch(
+                "utility_scripts.llm.generation.get_provider",
+                return_value=provider,
+            ),
+        ):
+            list(solve_events("problem"))
+
+        self.assertEqual(
+            provider.requests[-1].options["num_ctx"],
+            role_config("solver").options["num_ctx"],
+        )
 
     def test_solve_events_validates_then_streams_the_solution(self):
         from utility_scripts.llm.types import Completed, TextDelta
@@ -845,9 +918,35 @@ class SolverViewTests(SimpleTestCase):
         self.assertContains(response, 'id="solver-techniques"')
         self.assertContains(response, 'id="solver-branches"')
         self.assertContains(response, "Solving techniques (optional)")
+        self.assertContains(response, 'id="solver-deep-reasoning"')
+        self.assertContains(response, "Deeper reasoning for harder problems")
+        self.assertContains(response, "more thorough solution")
+        self.assertContains(response, 'id="output-section"')
+        self.assertContains(response, 'class="output-section hidden"')
+        self.assertContains(response, 'id="output-view-latex"')
+        self.assertContains(response, 'id="output-download-latex"')
+        self.assertContains(response, 'id="output-view-pdf"')
+        self.assertContains(response, 'id="output-download-pdf"')
+        self.assertContains(response, 'id="latex-viewer-dialog"')
+        self.assertContains(response, "mainapp/outputs.css")
+        self.assertContains(response, "mainapp/options.css")
+        self.assertContains(response, "mainapp/run-notice.css")
+        self.assertContains(response, "mainapp/js/run-notice.js")
         self.assertContains(response, "mainapp/solver.css")
         self.assertContains(response, "mainapp/js/solver.js")
         self.assertContains(response, "data-solver-step=\"validate\"")
+
+    def test_solver_form_accepts_deep_reasoning(self):
+        form = SolverRequestForm(
+            make_post(
+                problem=VALID_PROBLEM,
+                branch=VALID_BRANCH,
+                deep_reasoning="on",
+            )
+        )
+
+        self.assertTrue(form.is_valid(), form.errors)
+        self.assertTrue(form.cleaned_data["deep_reasoning"])
 
     def test_solver_form_allows_no_techniques(self):
         form = SolverRequestForm(
@@ -884,8 +983,8 @@ class SolverViewTests(SimpleTestCase):
             return_value=iter([("status", "Starting model")]),
         ) as solve_mock:
             response = asyncio.run(solver_view(request))
-            self.assertEqual(response.status_code, 200)
-            asyncio.run(collect_streaming_response(response))
+        self.assertEqual(response.status_code, 200)
+        asyncio.run(collect_streaming_response(response))
 
         self.assertEqual(solve_mock.call_args.kwargs["techniques"], ())
 
@@ -900,8 +999,8 @@ class SolverViewTests(SimpleTestCase):
             return_value=iter([("status", "Starting model")]),
         ) as solve_mock:
             response = asyncio.run(solver_view(request))
-            self.assertEqual(response.status_code, 200)
-            asyncio.run(collect_streaming_response(response))
+        self.assertEqual(response.status_code, 200)
+        asyncio.run(collect_streaming_response(response))
 
         self.assertEqual(solve_mock.call_args.args, ("Solve for x: 2x + 5 = 17",))
 

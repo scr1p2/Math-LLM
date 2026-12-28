@@ -1,0 +1,196 @@
+{% extends "mainapp/base.html" %}
+{% load static %}
+
+{% block title %}{{ title }}{% endblock %}
+
+{% block page_styles %}
+    <link rel="stylesheet" type="text/css" href="{% static 'mainapp/history.css' %}">
+{% endblock %}
+
+{% block page_content %}
+<main class="history-detail">
+    <div class="history-detail-topbar">
+        <a class="history-back-link" href="{% url 'history' %}">← Back to history</a>
+        {% include "mainapp/partials/theme_switcher.html" %}
+    </div>
+
+    <header class="detail-header">
+        <div class="detail-header-copy">
+            <div class="detail-badges">
+                <span class="history-kind-badge history-kind-{{ entry.kind }}">{{ kind_label }}</span>
+                <span class="history-status-pill" data-status="{{ entry.status }}">{{ entry.get_status_display }}</span>
+                {% if progress %}
+                    <span class="history-progress">{{ progress }}</span>
+                {% endif %}
+            </div>
+            <h1>{{ title }}</h1>
+            <p class="detail-timestamps">
+                <span>Created <time datetime="{{ entry.created_at|date:'c' }}">{{ entry.created_at|date:"M j, Y · H:i" }}</time></span>
+                {% if entry.last_saved_at and entry.last_saved_at != entry.created_at %}
+                    <span>Last saved <time datetime="{{ entry.last_saved_at|date:'c' }}">{{ entry.last_saved_at|date:"M j, Y · H:i" }}</time></span>
+                {% endif %}
+                {% if entry.completed_at and entry.completed_at != entry.last_saved_at %}
+                    <span>Completed <time datetime="{{ entry.completed_at|date:'c' }}">{{ entry.completed_at|date:"M j, Y · H:i" }}</time></span>
+                {% endif %}
+            </p>
+        </div>
+        <div class="detail-actions">
+            {% if resume_url %}
+                <a class="history-button primary" href="{{ resume_url }}">Resume</a>
+            {% elif restore_url %}
+                <a class="history-button primary" href="{{ restore_url }}">
+                    {% if entry.kind == 'graph' %}Open in calculator{% else %}Restore{% endif %}
+                </a>
+            {% endif %}
+            {% if entry.kind != 'graph' and entry.status == 'complete' %}
+                <a class="history-button" href="{{ pdf_url }}">Download PDF</a>
+            {% endif %}
+            <form
+                method="post"
+                action="{{ delete_url }}"
+                class="detail-delete-form"
+                data-confirm="Delete “{{ title }}”? This cannot be undone."
+            >
+                {% csrf_token %}
+                <button type="submit" class="history-button danger">Delete</button>
+            </form>
+        </div>
+    </header>
+
+    {% if messages %}
+        <div class="messages" role="status" aria-live="polite">
+            {% for message in messages %}
+                <div class="message">{{ message }}</div>
+            {% endfor %}
+        </div>
+    {% endif %}
+
+    {% if entry.kind == 'graph' %}
+        <section class="detail-card detail-graph-card">
+            <div class="detail-card-header">
+                <h2>Saved graph</h2>
+                <p class="detail-card-note">Stored equations and settings are shown below without re-running anything.</p>
+            </div>
+            {% if graph_preview %}
+                <div class="graph-preview">
+                    <svg
+                        class="graph-preview-svg"
+                        viewBox="0 0 {{ graph_preview.width }} {{ graph_preview.height }}"
+                        role="img"
+                        aria-label="Preview of the saved graph: {{ title }}"
+                    >
+                        {% for gx in graph_preview.grid_x %}
+                            <line class="graph-preview-grid" x1="{{ gx }}" y1="0" x2="{{ gx }}" y2="{{ graph_preview.height }}"></line>
+                        {% endfor %}
+                        {% for gy in graph_preview.grid_y %}
+                            <line class="graph-preview-grid" x1="0" y1="{{ gy }}" x2="{{ graph_preview.width }}" y2="{{ gy }}"></line>
+                        {% endfor %}
+                        {% if graph_preview.zero_x %}
+                            <line class="graph-preview-axis" x1="{{ graph_preview.zero_x }}" y1="0" x2="{{ graph_preview.zero_x }}" y2="{{ graph_preview.height }}"></line>
+                        {% endif %}
+                        {% if graph_preview.zero_y %}
+                            <line class="graph-preview-axis" x1="0" y1="{{ graph_preview.zero_y }}" x2="{{ graph_preview.width }}" y2="{{ graph_preview.zero_y }}"></line>
+                        {% endif %}
+                        {% for path in graph_preview.paths %}
+                            <path class="graph-preview-path {{ path.color_class }}" d="{{ path.d }}"></path>
+                        {% endfor %}
+                    </svg>
+                    <div class="graph-preview-meta">
+                        <h3>Equations</h3>
+                        <ul class="graph-preview-equations">
+                            {% for label in graph_preview.labels %}
+                                <li>
+                                    <span class="graph-preview-swatch {{ label.color_class }}" aria-hidden="true"></span>
+                                    <span>{{ label.latex }}</span>
+                                </li>
+                            {% endfor %}
+                        </ul>
+                        <dl class="graph-preview-facts">
+                            <div>
+                                <dt>Parameter</dt>
+                                <dd>{{ graph_preview.parameter_name }} = {{ graph_preview.parameter_summary }}</dd>
+                            </div>
+                            <div>
+                                <dt>x range</dt>
+                                <dd>{{ graph_preview.x_range }}</dd>
+                            </div>
+                            <div>
+                                <dt>y range</dt>
+                                <dd>{{ graph_preview.y_range }}</dd>
+                            </div>
+                        </dl>
+                    </div>
+                </div>
+                <p class="detail-hint">Use “Open in calculator” to load this graph with its equations and settings.</p>
+            {% else %}
+                <p>This saved graph does not include a readable graph specification.</p>
+                {% if restore_url %}
+                    <p class="detail-hint">Use “Open in calculator” to try loading the saved graph.</p>
+                {% endif %}
+            {% endif %}
+        </section>
+    {% else %}
+        <section class="detail-card">
+            <div class="detail-card-header">
+                <h2>Saved content</h2>
+                <p class="detail-card-note">
+                    {% if entry.status == 'complete' %}
+                        Final saved output for this session.
+                    {% else %}
+                        Latest saved checkpoint for this in-progress session.
+                    {% endif %}
+                </p>
+            </div>
+            {% if content %}
+                <pre class="detail-content">{{ content }}</pre>
+            {% else %}
+                <p>No text content is stored for this entry.</p>
+            {% endif %}
+        </section>
+    {% endif %}
+
+    <section class="detail-card">
+        <h2>Save details</h2>
+        <dl class="detail-meta">
+            <div class="detail-meta-item">
+                <dt>Type</dt>
+                <dd>{{ kind_label }}</dd>
+            </div>
+            <div class="detail-meta-item">
+                <dt>Status</dt>
+                <dd>{{ entry.get_status_display }}</dd>
+            </div>
+            {% if progress %}
+                <div class="detail-meta-item">
+                    <dt>Progress</dt>
+                    <dd>{{ progress }}</dd>
+                </div>
+            {% endif %}
+            <div class="detail-meta-item">
+                <dt>Created</dt>
+                <dd>{{ entry.created_at|date:"Y-m-d H:i:s" }}</dd>
+            </div>
+            <div class="detail-meta-item">
+                <dt>Last saved</dt>
+                <dd>{{ entry.last_saved_at|date:"Y-m-d H:i:s"|default:"—" }}</dd>
+            </div>
+            {% if entry.completed_at %}
+                <div class="detail-meta-item">
+                    <dt>Completed</dt>
+                    <dd>{{ entry.completed_at|date:"Y-m-d H:i:s" }}</dd>
+                </div>
+            {% endif %}
+            {% if entry.pdf_filename %}
+                <div class="detail-meta-item">
+                    <dt>PDF</dt>
+                    <dd>{{ entry.pdf_filename }}</dd>
+                </div>
+            {% endif %}
+        </dl>
+    </section>
+</main>
+{% endblock %}
+
+{% block page_scripts %}
+    <script src="{% static 'mainapp/js/history.js' %}"></script>
+{% endblock %}

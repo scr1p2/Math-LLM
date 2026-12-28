@@ -14,6 +14,8 @@ import logging
 import os
 from pathlib import Path
 
+from django.core.exceptions import ImproperlyConfigured
+
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
 
@@ -43,6 +45,47 @@ def _env_list(name: str, default: str = "") -> list[str]:
         for item in os.environ.get(name, default).split(",")
         if item.strip()
     ]
+
+
+def _env_raw(name: str, default: str = "") -> str:
+    raw = os.environ.get(name)
+    return default if raw is None or raw == "" else raw
+
+
+def _database_config() -> dict:
+    """Build the default database connection from environment variables.
+
+    SQLite is the default and needs no extra driver. PostgreSQL is selected
+    with ``DB_ENGINE=postgresql`` and the ``DB_*`` connection settings.
+    """
+
+    engine = os.environ.get("DB_ENGINE", "sqlite3").strip().lower()
+    name = _env_raw("DB_NAME")
+
+    if engine in {"sqlite", "sqlite3"}:
+        return {
+            "ENGINE": "django.db.backends.sqlite3",
+            "NAME": BASE_DIR / (name or "db.sqlite3"),
+        }
+
+    if engine in {"postgres", "postgresql"}:
+        if not name:
+            raise ImproperlyConfigured(
+                "DB_NAME must be set when DB_ENGINE=postgresql."
+            )
+        return {
+            "ENGINE": "django.db.backends.postgresql",
+            "NAME": name,
+            "USER": _env_raw("DB_USER"),
+            "PASSWORD": _env_raw("DB_PASSWORD"),
+            "HOST": _env_raw("DB_HOST", "localhost"),
+            "PORT": _env_int("DB_PORT", 5432),
+            "CONN_MAX_AGE": _env_int("DB_CONN_MAX_AGE", 0),
+        }
+
+    raise ImproperlyConfigured(
+        f"Unknown DB_ENGINE {engine!r}. Use 'sqlite3' or 'postgresql'."
+    )
 
 
 class ColoredFormatter(logging.Formatter):
@@ -173,12 +216,12 @@ WSGI_APPLICATION = 'mathllm.wsgi.application'
 
 # Database
 # https://docs.djangoproject.com/en/6.1/ref/settings/#databases
+#
+# Set DB_ENGINE=postgresql to move the app (including accounts and sessions)
+# to PostgreSQL. The default is a single SQLite file at db.sqlite3.
 
 DATABASES = {
-    'default': {
-        'ENGINE': 'django.db.backends.sqlite3',
-        'NAME': BASE_DIR / 'db.sqlite3',
-    }
+    "default": _database_config(),
 }
 
 
@@ -217,6 +260,18 @@ USE_TZ = True
 # https://docs.djangoproject.com/en/6.1/howto/static-files/
 
 STATIC_URL = 'static/'
+
+MEDIA_URL = 'media/'
+MEDIA_ROOT = BASE_DIR / 'media'
+
+LOGIN_URL = 'login'
+LOGIN_REDIRECT_URL = 'homepage'
+LOGOUT_REDIRECT_URL = 'homepage'
+
+HISTORY_RETENTION_DAYS = _env_int("HISTORY_RETENTION_DAYS", 30)
+HISTORY_PAGE_SIZE = _env_int("HISTORY_PAGE_SIZE", 25)
+MAX_HISTORY_PAYLOAD_CHARS = _env_int("MAX_HISTORY_PAYLOAD_CHARS", 2_000_000)
+MAX_CHECKPOINT_CHARS = _env_int("MAX_CHECKPOINT_CHARS", 1_500_000)
 
 
 # Email
@@ -265,12 +320,12 @@ OLLAMA_VISION_OPTIONS = {
 }
 OLLAMA_TEXT_OPTIONS = {
     "num_ctx": _env_int("OLLAMA_TEXT_NUM_CTX", 32768),
-    "num_predict": _env_int("OLLAMA_TEXT_NUM_PREDICT", 16384),
+    "num_predict": _env_int("OLLAMA_TEXT_NUM_PREDICT", -1),
 }
 OLLAMA_TEXT_THINK = _env_bool("OLLAMA_TEXT_THINK", True)
 OLLAMA_GENERATOR_OPTIONS = {
     "num_ctx": _env_int("OLLAMA_GENERATOR_NUM_CTX", 32768),
-    "num_predict": _env_int("OLLAMA_GENERATOR_NUM_PREDICT", 16384),
+    "num_predict": _env_int("OLLAMA_GENERATOR_NUM_PREDICT", -1),
     "temperature": _env_float("OLLAMA_GENERATOR_TEMPERATURE", 0.7),
 }
 OLLAMA_GENERATOR_THINK = _env_bool("OLLAMA_GENERATOR_THINK", False)

@@ -759,6 +759,23 @@ async def solver(request):
                     status=400,
                     retryable=True,
                 )
+            problem = (
+                request.POST.get("problem")
+                or request.POST.get("problem_text")
+                or ""
+            ).strip()
+            if len(problem) > MAX_PDF_CONTENT_CHARS:
+                logger.warning(
+                    "solver.pdf_rejected reason=problem_too_large length=%s",
+                    len(problem),
+                )
+                return _pdf_error_response(
+                    "CONTENT_TOO_LARGE",
+                    "The problem is too large to render as a PDF.",
+                    filename,
+                    status=400,
+                    retryable=True,
+                )
             if len(solution) > MAX_PDF_CONTENT_CHARS:
                 logger.warning(
                     "solver.pdf_rejected reason=content_too_large length=%s",
@@ -798,6 +815,7 @@ async def solver(request):
                         finished_at=finished_at,
                         display_timezone=client_timezone,
                         extract_answers=False,
+                        problem=problem,
                     ),
                 )
             except (RuntimeError, ValueError) as exc:

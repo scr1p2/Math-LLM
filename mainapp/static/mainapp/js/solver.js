@@ -126,6 +126,7 @@ let imagePreviewUrl = '';
 let currentSolutionLatex = '';
 let solutionPdfBlob = null;
 let solutionPdfFilename = 'solution.pdf';
+let currentProblem = '';
 let solverCompletion = null;
 let activeRunId = '';
 let savedEntryId = '';
@@ -864,6 +865,7 @@ async function loadResume(entryId) {
     const inputs = data.inputs || {};
     document.getElementById('solver-deep-reasoning').checked = Boolean((data.metadata || {}).deep_reasoning);
     problemInput.value = inputs.problem || '';
+    currentProblem = inputs.problem || '';
     branchSelect.value = inputs.branch || '';
     renderTechniques();
     (inputs.techniques || []).forEach((technique) => {
@@ -898,6 +900,7 @@ async function loadRestore(entryId) {
     const inputs = data.inputs || {};
     document.getElementById('solver-deep-reasoning').checked = Boolean((data.metadata || {}).deep_reasoning);
     problemInput.value = inputs.problem || '';
+    currentProblem = inputs.problem || '';
     branchSelect.value = inputs.branch || '';
     renderTechniques();
     (inputs.techniques || []).forEach((technique) => {
@@ -1021,6 +1024,7 @@ async function requestPdf(solution, signal, completion = null) {
     const pdfFormData = new FormData();
     pdfFormData.append('action', 'pdf');
     pdfFormData.append('solution', solution);
+    pdfFormData.append('problem', currentProblem);
     pdfFormData.append('generation_complete', 'true');
     if (completion?.result_token) {
         pdfFormData.append('result_token', completion.result_token);
@@ -1230,6 +1234,8 @@ async function handleSubmit(event) {
         } else {
             problem = problemInput.value.trim();
         }
+        currentProblem = problem;
+        problemInput.value = problem;
 
         let solution;
         if (resumeEntryId) {

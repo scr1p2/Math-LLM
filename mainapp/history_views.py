@@ -350,6 +350,9 @@ def history_pdf(request, pk: int):
                 finished_at=_as_datetime(metadata.get("finished_at")),
                 display_timezone=metadata.get("display_timezone"),
                 extract_answers=False,
+                problem=inputs.get("problem")
+                or inputs.get("transcribed_problem")
+                or "",
             )
         else:
             source = DocumentSource(

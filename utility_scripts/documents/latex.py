@@ -23,4 +23,5 @@ class LatexRenderer:
             display_timezone=source.display_timezone,
             extract_answers=source.extract_answers,
             include_solutions=source.include_solutions,
+            problem=source.problem,
         )

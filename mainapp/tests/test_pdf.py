@@ -81,6 +81,47 @@ class PdfGenerationTests(SimpleTestCase):
                 r"\title{Empty}\begin{document}\end{document}"
             )
 
+    def test_generate_pdf_bytes_problem_section_alone_is_accepted(self):
+        generated_tex = []
+
+        def capture_generated_tex(tex_path):
+            generated_tex.append(tex_path.read_text(encoding="utf-8"))
+            return b"%PDF"
+
+        with patch(
+            "utility_scripts.pdf._compile_pdf",
+            side_effect=capture_generated_tex,
+        ):
+            generate_pdf_bytes(
+                r"\title{Empty}\begin{document}\end{document}",
+                problem="What is 2 + 2?",
+            )
+
+        self.assertIn(r"\section*{Problem}", generated_tex[0])
+        self.assertIn("What is 2 + 2?", generated_tex[0])
+
+    def test_generate_pdf_bytes_includes_problem_before_solution(self):
+        generated_tex = []
+
+        def capture_generated_tex(tex_path):
+            generated_tex.append(tex_path.read_text(encoding="utf-8"))
+            return b"%PDF"
+
+        with patch(
+            "utility_scripts.pdf._compile_pdf",
+            side_effect=capture_generated_tex,
+        ):
+            generate_pdf_bytes(
+                r"\textbf{Step 1: solve the equation.}",
+                problem=r"Solve \(x + 1 = 2\) for x.",
+            )
+
+        tex = generated_tex[0]
+        problem_index = tex.index(r"\section*{Problem}")
+        solution_index = tex.index(r"\textbf{Step 1: solve the equation.}")
+        self.assertLess(problem_index, solution_index)
+        self.assertIn(r"Solve \(x + 1 = 2\) for x.", tex)
+
     def test_compile_pdf_uses_filename_from_temporary_directory(self):
         with tempfile.TemporaryDirectory() as temp_dir:
             tex_dir = Path(temp_dir) / "directory with spaces"

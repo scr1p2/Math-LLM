@@ -87,7 +87,45 @@ class SolverPipelineTests(SimpleTestCase):
 
         self.assertEqual(options["num_ctx"], DEEP_REASONING_NUM_CTX)
         self.assertEqual(options.get("temperature"), role.options.get("temperature"))
+        self.assertEqual(
+            options["num_predict"],
+            role.options["num_predict"] * 4,
+        )
         self.assertEqual(options_with_deep_reasoning(role, False), role.options)
+
+    def test_deep_reasoning_quadruples_a_finite_output_budget(self):
+        from utility_scripts.llm.roles import (
+            DEEP_REASONING_NUM_CTX,
+            RoleConfig,
+            options_with_deep_reasoning,
+        )
+
+        role = RoleConfig(
+            name="solver",
+            model="test-model",
+            options={"num_ctx": 32768, "num_predict": 1000},
+        )
+
+        options = options_with_deep_reasoning(role, True)
+
+        self.assertEqual(options["num_ctx"], DEEP_REASONING_NUM_CTX)
+        self.assertEqual(options["num_predict"], 4000)
+
+    def test_deep_reasoning_keeps_unlimited_output_unlimited(self):
+        from utility_scripts.llm.roles import (
+            RoleConfig,
+            options_with_deep_reasoning,
+        )
+
+        role = RoleConfig(
+            name="solver",
+            model="test-model",
+            options={"num_ctx": 32768, "num_predict": -1},
+        )
+
+        options = options_with_deep_reasoning(role, True)
+
+        self.assertEqual(options["num_predict"], -4)
 
     def test_solve_problem_to_pdf_runs_stages_in_order(self):
         with (
@@ -1340,6 +1378,30 @@ class SolverViewTests(SimpleTestCase):
             response["X-MathLLM-View-URL"].endswith(
                 f"/{response['X-MathLLM-Filename']}"
             )
+        )
+
+    def test_pdf_action_includes_problem_text(self):
+        request = self.request_factory.post(
+            "/solver/",
+            make_post(
+                action="pdf",
+                solution="solution",
+                problem=r"Solve \(x + 1 = 2\) for x.",
+                branch=VALID_BRANCH,
+                techniques=VALID_TECHNIQUES,
+            ),
+        )
+
+        with patch(
+            "mainapp.views._render_document",
+            return_value=b"%PDF",
+        ) as render_document:
+            response = asyncio.run(solver_view(request))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            render_document.call_args.args[0].problem,
+            r"Solve \(x + 1 = 2\) for x.",
         )
 
     def test_pdf_action_computes_workflow_elapsed_time(self):

@@ -179,7 +179,8 @@ Both Solver and Generator exports use the same PDF pipeline:
 - The PDF builder removes the model's `\title`, builds a branded header, and
   compiles the body with `pdflatex` in a temporary directory. The header records
   the title, MathLLM, model, elapsed time, branch/techniques when applicable,
-  and start/end times.
+  and start/end times. Solver exports also include the original problem text in
+  a leading Problem section before the worked solution.
 - Generator answer/solution marker blocks are extracted so answers and worked
   solutions can appear on separate pages. Solver answer/solution prose stays in
   the solution document.

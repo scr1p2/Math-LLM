@@ -24,6 +24,7 @@ class DocumentSource:
     extract_answers: bool = True
     include_solutions: bool | None = None
     metadata: dict = field(default_factory=dict)
+    problem: str = ""
 
 
 class DocumentRenderer(Protocol):

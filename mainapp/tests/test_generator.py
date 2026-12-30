@@ -173,7 +173,29 @@ class DeepReasoningOptionsTests(SimpleTestCase):
 
         self.assertEqual(options["num_ctx"], DEEP_REASONING_NUM_CTX)
         self.assertEqual(options.get("temperature"), role.options.get("temperature"))
+        self.assertEqual(
+            options["num_predict"],
+            role.options["num_predict"] * 4,
+        )
         self.assertEqual(options_with_deep_reasoning(role, False), role.options)
+
+    def test_deep_reasoning_quadruples_a_finite_output_budget(self):
+        from utility_scripts.llm.roles import (
+            DEEP_REASONING_NUM_CTX,
+            RoleConfig,
+            options_with_deep_reasoning,
+        )
+
+        role = RoleConfig(
+            name="generator",
+            model="test-model",
+            options={"num_ctx": 32768, "num_predict": 2048},
+        )
+
+        options = options_with_deep_reasoning(role, True)
+
+        self.assertEqual(options["num_ctx"], DEEP_REASONING_NUM_CTX)
+        self.assertEqual(options["num_predict"], 8192)
 
 
 class GeneratorPromptTests(SimpleTestCase):

@@ -45,6 +45,7 @@ class RoleConfig:
 
 
 DEEP_REASONING_NUM_CTX = 65536
+DEEP_REASONING_OUTPUT_MULTIPLIER = 4
 
 
 def options_with_deep_reasoning(
@@ -54,6 +55,13 @@ def options_with_deep_reasoning(
     options = dict(role.options)
     if deep_reasoning:
         options["num_ctx"] = DEEP_REASONING_NUM_CTX
+        current_predict = options.get("num_predict")
+        if isinstance(current_predict, (int, float)) and not isinstance(
+            current_predict, bool
+        ):
+            options["num_predict"] = (
+                int(current_predict) * DEEP_REASONING_OUTPUT_MULTIPLIER
+            )
     return options
 
 

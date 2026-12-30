@@ -75,9 +75,10 @@ is off by default, and the Generator UI does not present a separate reasoning
 panel.
 
 The Solver and Generator "Deeper reasoning for harder problems" checkbox raises
-that run's working context to 65536 tokens. It does not change the model or its
-reasoning mode, and it is saved/restored with the workflow. Leave it off for
-simple requests; it may be slower and use more memory.
+that run's working context to 65536 tokens and quadruples its output budget
+(`num_predict`). It does not change the model or its reasoning mode, and it is
+saved/restored with the workflow. Leave it off for simple requests; it may be
+slower and use more memory.
 
 Prompts live in `prompts/`. The Solver prompt asks for a titled, step-by-step
 LaTeX document and private technique markers; the Generator prompt asks for a
@@ -106,7 +107,9 @@ Ollama treats a negative `num_predict` as unlimited. The app also treats `0`
 and non-numeric output values as unlimited when deciding how to report a budget.
 `num_ctx` is the hard ceiling for the prompt plus reasoning plus answer. For
 deeper reasoning, raise the text/generator contexts to `65536` when VRAM allows;
-the deep-reasoning option uses `65536` for its run.
+the deep-reasoning option uses `65536` for its run and multiplies the configured
+output budget by four (`num_predict * 4`). A `-1` unlimited value becomes `-4`,
+which remains unlimited.
 
 The validator and vision roles keep their smaller caps. Do not set those to
 `-1` unless you have deliberately chosen unbounded validation or transcription.

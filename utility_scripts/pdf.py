@@ -485,6 +485,37 @@ def _document_header(
     return "\n".join(lines)
 
 
+_PROBLEM_DOCUMENT_ENV = re.compile(
+    r"\\(?:begin|end)\s*\{\s*document\s*\}"
+)
+_PROBLEM_PREAMBLE = re.compile(
+    r"\\(?:documentclass|usepackage)\s*(?:\[[^\]]*\]\s*)?\{[^{}]*\}"
+)
+_PROBLEM_CODE_FENCE = re.compile(r"(?m)^[ \t]*(?:`{3,}|~{3,})[ \t]*$")
+_DISPLAY_DOLLARS = re.compile(r"\$\$(.+?)\$\$", re.DOTALL)
+
+
+def _problem_section(problem: str) -> str:
+    """Build a leading Problem section from the raw solver problem text.
+
+    Problem text is user input, so it is normalized and its text specials are
+    escaped while math regions are preserved. Bare math is not rewritten into
+    display math, which would alter words such as ``Solve x^2 = 4``; delimited
+    math and LaTeX commands keep their meaning. The section sits after the
+    generated document header and before the worked solution.
+    """
+    cleaned = strip_internal_markers(problem or "").strip()
+    if not cleaned:
+        return ""
+    cleaned = _PROBLEM_DOCUMENT_ENV.sub("", cleaned)
+    cleaned = _PROBLEM_PREAMBLE.sub("", cleaned)
+    cleaned = _PROBLEM_CODE_FENCE.sub("", cleaned)
+    cleaned = _DISPLAY_DOLLARS.sub(r"\[\1\]", cleaned)
+    cleaned = normalize_unicode(cleaned)
+    escaped = escape_latex_text_segments(cleaned)
+    return "\n\n" + r"\section*{Problem}" + "\n\n" + escaped + "\n"
+
+
 def _prepare_title(candidate: str, fallback: str) -> str:
     """Normalize and validate a document title before inserting it."""
     def clean(value: str) -> str:
@@ -509,6 +540,8 @@ def _prepare_title(candidate: str, fallback: str) -> str:
 def generate_pdf_bytes(
     solution_latex: str,
     *,
+    problem: str | None = None,
+    problem_text: str | None = None,
     fallback_title: str = DEFAULT_FALLBACK_TITLE,
     model: str = "",
     elapsed_seconds: float | None = None,
@@ -526,6 +559,11 @@ def generate_pdf_bytes(
     The title is removed from the body and rendered in the controlled header;
     if absent or empty, the caller-supplied fallback title is used.
 
+    When ``problem`` (or the ``problem_text`` alias) is supplied (the solver
+    export path), it is rendered in a leading "Problem" section before the
+    solution, so the downloaded PDF states the question that was answered rather
+    than only the solution.
+
     Generator output may contain ``mathllmanswer`` and ``mathllmsolution``
     marker environments. They are extracted before compilation so the answer
     key and worked solutions can be placed on their own pages. Set
@@ -536,6 +574,8 @@ def generate_pdf_bytes(
     and techniques, the real workflow window, and a minutes/hours elapsed
     phrase. When no window is supplied, the document-preparation time is used.
     """
+    if problem is None:
+        problem = problem_text
     if not solution_latex:
         logger.warning("pdf.prepare.rejected reason=empty_solution")
         raise ValueError("No solution content was provided to generate a PDF.")
@@ -578,7 +618,12 @@ def generate_pdf_bytes(
             normalized_body,
             allow_labeled_fallback=extract_answers,
         )
-    if not body.strip() and not answers and not solutions:
+    if (
+        not body.strip()
+        and not answers
+        and not solutions
+        and not (problem or "").strip()
+    ):
         logger.warning("pdf.prepare.rejected reason=empty_document_body")
         raise ValueError("The solution contains no LaTeX document body to render.")
 
@@ -593,9 +638,10 @@ def generate_pdf_bytes(
     ]
     answer_section = _answer_key_section(escaped_answers)
     solutions_section = _solutions_section(escaped_solutions)
+    problem_section = _problem_section(problem or "")
     solution_body = "\n\n".join(
         part
-        for part in (escaped_body, answer_section, solutions_section)
+        for part in (problem_section, escaped_body, answer_section, solutions_section)
         if part.strip()
     )
 
